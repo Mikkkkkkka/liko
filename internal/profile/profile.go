@@ -1,0 +1,123 @@
+// Package profile contains the rules for profile configuration revisions.
+package profile
+
+import (
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+)
+
+var (
+	ErrConflict = errors.New("profile revision has changed")
+	ErrInvalid  = errors.New("invalid profile configuration")
+	safeVersion = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$`)
+)
+
+// Configuration describes files and settings belonging to one revision.
+type Configuration struct {
+	Name             string `json:"name"`
+	MinecraftVersion string `json:"minecraftVersion"`
+	Loader           string `json:"loader"`
+	LoaderVersion    string `json:"loaderVersion"`
+	Image            string `json:"image"`
+	MemoryMB         int    `json:"memoryMb"`
+	Mods             []Mod  `json:"mods"`
+}
+
+type Mod struct {
+	FileName string `json:"fileName"`
+	SHA256   string `json:"sha256"`
+	Side     string `json:"side"`
+}
+
+type Revision struct {
+	Number        int           `json:"number"`
+	Configuration Configuration `json:"configuration"`
+}
+
+// Profile contains a sequence of immutable snapshots. Changes append a revision.
+type Profile struct {
+	ID        string `json:"id"`
+	revisions []Revision
+}
+
+func New(id string, config Configuration) (*Profile, error) {
+	if !safeVersion.MatchString(id) {
+		return nil, fmt.Errorf("%w: profile ID", ErrInvalid)
+	}
+	if err := config.Validate(); err != nil {
+		return nil, err
+	}
+	return &Profile{ID: id, revisions: []Revision{{Number: 1, Configuration: clone(config)}}}, nil
+}
+
+func (p *Profile) Current() Revision {
+	r := p.revisions[len(p.revisions)-1]
+	r.Configuration = clone(r.Configuration)
+	return r
+}
+
+func (p *Profile) Revision(number int) (Revision, bool) {
+	if number < 1 || number > len(p.revisions) {
+		return Revision{}, false
+	}
+	r := p.revisions[number-1]
+	r.Configuration = clone(r.Configuration)
+	return r, true
+}
+
+// Update requires the caller's last-seen revision to prevent lost updates.
+// Concurrent callers must synchronize access to the profile.
+func (p *Profile) Update(expected int, config Configuration) (Revision, error) {
+	if expected != len(p.revisions) {
+		return Revision{}, ErrConflict
+	}
+	if err := config.Validate(); err != nil {
+		return Revision{}, err
+	}
+	r := Revision{Number: expected + 1, Configuration: clone(config)}
+	p.revisions = append(p.revisions, r)
+	return p.Current(), nil
+}
+
+func (c Configuration) Validate() error {
+	if strings.TrimSpace(c.Name) == "" || len(c.Name) > 128 {
+		return fmt.Errorf("%w: name", ErrInvalid)
+	}
+	if !safeVersion.MatchString(c.MinecraftVersion) || !safeVersion.MatchString(c.LoaderVersion) {
+		return fmt.Errorf("%w: version", ErrInvalid)
+	}
+	if c.Loader != "neoforge" {
+		return fmt.Errorf("%w: unsupported loader", ErrInvalid)
+	}
+	if strings.TrimSpace(c.Image) == "" || len(c.Image) > 255 {
+		return fmt.Errorf("%w: image", ErrInvalid)
+	}
+	if c.MemoryMB < 512 || c.MemoryMB > 262144 {
+		return fmt.Errorf("%w: memory", ErrInvalid)
+	}
+	seen := make(map[string]bool)
+	for _, mod := range c.Mods {
+		name := mod.FileName
+		if name == "" || len(name) > 255 || strings.ContainsAny(name, `/\`) || strings.HasPrefix(name, ".") || !strings.HasSuffix(strings.ToLower(name), ".jar") {
+			return fmt.Errorf("%w: mod filename", ErrInvalid)
+		}
+		if seen[strings.ToLower(name)] {
+			return fmt.Errorf("%w: duplicate mod filename", ErrInvalid)
+		}
+		seen[strings.ToLower(name)] = true
+		if len(mod.SHA256) != 64 || strings.Trim(mod.SHA256, "0123456789abcdef") != "" {
+			return fmt.Errorf("%w: mod checksum", ErrInvalid)
+		}
+		if mod.Side != "client" && mod.Side != "server" && mod.Side != "both" {
+			return fmt.Errorf("%w: mod side", ErrInvalid)
+		}
+	}
+	return nil
+}
+
+func clone(c Configuration) Configuration {
+	c.Mods = append([]Mod(nil), c.Mods...)
+	return c
+}
