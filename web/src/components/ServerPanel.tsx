@@ -7,6 +7,7 @@ interface ServerStatus {
   state: string;
   profileId?: string;
   revision?: string;
+  health?: string;
 }
 
 interface ServerPanelProps {
@@ -19,6 +20,7 @@ export default function ServerPanel({ user, profiles }: ServerPanelProps) {
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [logs, setLogs] = useState("");
+  const [revisions, setRevisions] = useState<Record<string, number>>({});
   async function refresh() {
     try {
       setStatus(await api<ServerStatus>("/server"));
@@ -52,6 +54,7 @@ export default function ServerPanel({ user, profiles }: ServerPanelProps) {
           Состояние: {status.state}{" "}
           {status.profileId &&
             `· ${status.profileId}, редакция ${status.revision}`}
+          {status.state === "running" && ` · ${status.health === "healthy" ? "готов к подключениям" : status.health === "starting" ? "запускается" : status.health === "unhealthy" ? "проверка готовности не пройдена" : "готовность неизвестна"}`}
         </p>
       )}
       {error && <p className="error">{error}</p>}
@@ -80,10 +83,13 @@ export default function ServerPanel({ user, profiles }: ServerPanelProps) {
               <span>
                 {p.configuration.name} · редакция {p.revision}
               </span>
+              <select aria-label={`Редакция ${p.configuration.name}`} value={revisions[p.id] ?? p.revision} onChange={(e) => setRevisions({ ...revisions, [p.id]: Number(e.target.value) })}>
+                {Array.from({ length: p.revision }, (_, i) => p.revision - i).map((number) => <option key={number} value={number}>Редакция {number}</option>)}
+              </select>
               <button
                 disabled={busy}
                 onClick={() =>
-                  action("/server/apply", { id: p.id, revision: p.revision })
+                  action("/server/apply", { id: p.id, revision: revisions[p.id] ?? p.revision })
                 }
               >
                 Запустить / применить

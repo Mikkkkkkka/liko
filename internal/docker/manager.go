@@ -38,6 +38,7 @@ type Status struct {
 	State     string `json:"state"`
 	ProfileID string `json:"profileId,omitempty"`
 	Revision  string `json:"revision,omitempty"`
+	Health    string `json:"health,omitempty"`
 	Error     string `json:"error,omitempty"`
 }
 type Manager struct {
@@ -54,18 +55,24 @@ type inspection struct {
 	State struct {
 		Status  string `json:"Status"`
 		Running bool   `json:"Running"`
+		Health  *struct {
+			Status string `json:"Status"`
+		} `json:"Health"`
 	} `json:"State"`
 }
 
 func (m *Manager) inspect(ctx context.Context) (*inspection, error) {
-	out, err := m.runner.Run(ctx, "container", "ls", "-a", "--filter", "name=^/"+containerName+"$", "--format", "{{.ID}}")
+	return m.inspectName(ctx, containerName)
+}
+func (m *Manager) inspectName(ctx context.Context, name string) (*inspection, error) {
+	out, err := m.runner.Run(ctx, "container", "ls", "-a", "--filter", "name=^/"+name+"$", "--format", "{{.ID}}")
 	if err != nil {
 		return nil, err
 	}
 	if strings.TrimSpace(out) == "" {
 		return nil, nil
 	}
-	out, err = m.runner.Run(ctx, "inspect", containerName)
+	out, err = m.runner.Run(ctx, "inspect", name)
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +98,35 @@ func (m *Manager) status(ctx context.Context) (Status, error) {
 	if i == nil {
 		return Status{Available: true, State: "stopped"}, nil
 	}
-	return Status{Available: true, State: i.State.Status, ProfileID: i.Config.Labels["org.liko.profile"], Revision: i.Config.Labels["org.liko.revision"]}, nil
+	health := "unknown"
+	if i.State.Health != nil {
+		health = i.State.Health.Status
+	}
+	return Status{Available: true, State: i.State.Status, ProfileID: i.Config.Labels["org.liko.profile"], Revision: i.Config.Labels["org.liko.revision"], Health: health}, nil
+}
+
+// recoverPrevious restores the name when an interrupted switch left only the old container.
+// If both exist, keep both for inspection and require explicit intervention.
+func (m *Manager) recoverPrevious(ctx context.Context) error {
+	previous, err := m.inspectName(ctx, containerName+"-previous")
+	if err != nil {
+		return err
+	}
+	if previous == nil {
+		return nil
+	}
+	current, err := m.inspect(ctx)
+	if err != nil {
+		return err
+	}
+	if current != nil {
+		return errors.New("обнаружены два контейнера Liko после прерванного переключения; проверь их перед повторной операцией")
+	}
+	if previous.State.Running {
+		return errors.New("предыдущий контейнер неожиданно запущен; требуется ручная проверка")
+	}
+	_, err = m.runner.Run(ctx, "rename", containerName+"-previous", containerName)
+	return err
 }
 func (m *Manager) Logs(ctx context.Context) (string, error) {
 	m.mu.Lock()
@@ -108,6 +143,9 @@ func (m *Manager) Logs(ctx context.Context) (string, error) {
 func (m *Manager) Stop(ctx context.Context) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if err := m.recoverPrevious(ctx); err != nil {
+		return err
+	}
 	i, err := m.inspect(ctx)
 	if err != nil || i == nil {
 		return err
@@ -123,6 +161,9 @@ func (m *Manager) Stop(ctx context.Context) error {
 func (m *Manager) Apply(ctx context.Context, p store.Profile) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if err := m.recoverPrevious(ctx); err != nil {
+		return err
+	}
 	if !strings.HasPrefix(p.Configuration.Image, "itzg/minecraft-server:") || strings.ContainsAny(p.Configuration.Image, " \t\r\n") {
 		return errors.New("разрешены только образы itzg/minecraft-server с явным тегом")
 	}
@@ -153,14 +194,20 @@ func (m *Manager) Apply(ctx context.Context, p store.Profile) error {
 	args := []string{"create", "--name", containerName, "--label", label + "=true", "--label", "org.liko.profile=" + p.ID, "--label", "org.liko.revision=" + strconv.Itoa(p.Revision), "--mount", "type=volume,source=" + volume + ",target=/data", "-p", "25565:25565", "-e", "EULA=TRUE", "-e", "TYPE=NEOFORGE", "-e", "VERSION=" + c.MinecraftVersion, "-e", "NEOFORGE_VERSION=" + c.LoaderVersion, "-e", "MEMORY=" + strconv.Itoa(c.MemoryMB) + "M", "-e", "MODE=" + c.GameMode, "-e", "DIFFICULTY=" + c.Difficulty, "-e", "MAX_PLAYERS=" + strconv.Itoa(c.MaxPlayers), "-e", "PVP=" + strconv.FormatBool(c.PVP), "-e", "MOTD=" + c.MOTD, c.Image}
 	if _, err = m.runner.Run(ctx, args...); err != nil {
 		if old != nil {
-			_, _ = m.runner.Run(ctx, "rename", containerName+"-previous", containerName)
+			if _, restoreErr := m.runner.Run(ctx, "rename", containerName+"-previous", containerName); restoreErr != nil {
+				return errors.Join(err, fmt.Errorf("не удалось вернуть прежний контейнер: %w", restoreErr))
+			}
 		}
 		return err
 	}
 	if _, err = m.runner.Run(ctx, "start", containerName); err != nil {
-		_, _ = m.runner.Run(ctx, "rm", containerName)
+		if _, removeErr := m.runner.Run(ctx, "rm", containerName); removeErr != nil {
+			return errors.Join(err, fmt.Errorf("не удалось удалить незапущенный контейнер: %w", removeErr))
+		}
 		if old != nil {
-			_, _ = m.runner.Run(ctx, "rename", containerName+"-previous", containerName)
+			if _, restoreErr := m.runner.Run(ctx, "rename", containerName+"-previous", containerName); restoreErr != nil {
+				return errors.Join(err, fmt.Errorf("не удалось вернуть прежний контейнер: %w", restoreErr))
+			}
 		}
 		return err
 	}
