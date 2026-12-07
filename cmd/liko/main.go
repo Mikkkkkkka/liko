@@ -1,11 +1,18 @@
 package main
 
 import (
-	"encoding/json"
+	"context"
+	"database/sql"
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 	"time"
+
+	"liko/internal/server"
+	"liko/internal/store"
+
+	_ "modernc.org/sqlite"
 )
 
 func main() {
@@ -13,12 +20,33 @@ func main() {
 	if address == "" {
 		address = "127.0.0.1:8080"
 	}
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
-	})
-	server := &http.Server{Addr: address, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	webDir := os.Getenv("LIKO_WEB_DIR")
+	if webDir == "" {
+		webDir = "web/dist"
+	}
+	dataDir := os.Getenv("LIKO_DATA_DIR")
+	if dataDir == "" {
+		dataDir = "data"
+	}
+	if err := os.MkdirAll(dataDir, 0700); err != nil {
+		log.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(dataDir, "liko.sqlite"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer db.Close()
+	// A single connection keeps connection-local SQLite settings consistent.
+	db.SetMaxOpenConns(1)
+	if _, err = db.Exec(`PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;`); err != nil {
+		log.Fatal(err)
+	}
+	storage := &store.Store{DB: db}
+	if err = storage.Migrate(context.Background()); err != nil {
+		log.Fatal(err)
+	}
+	api := &server.API{Store: storage, SecureCookies: os.Getenv("LIKO_SECURE_COOKIES") == "true"}
+	httpServer := &http.Server{Addr: address, Handler: server.New(webDir, api), ReadHeaderTimeout: 5 * time.Second}
 	log.Printf("Liko API: http://%s", address)
-	log.Fatal(server.ListenAndServe())
+	log.Fatal(httpServer.ListenAndServe())
 }

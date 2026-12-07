@@ -22,6 +22,11 @@ type Configuration struct {
 	LoaderVersion    string `json:"loaderVersion"`
 	Image            string `json:"image"`
 	MemoryMB         int    `json:"memoryMb"`
+	GameMode         string `json:"gameMode"`
+	Difficulty       string `json:"difficulty"`
+	MaxPlayers       int    `json:"maxPlayers"`
+	PVP              bool   `json:"pvp"`
+	MOTD             string `json:"motd"`
 	Mods             []Mod  `json:"mods"`
 }
 
@@ -96,6 +101,15 @@ func (c Configuration) Validate() error {
 	}
 	if c.MemoryMB < 512 || c.MemoryMB > 262144 {
 		return fmt.Errorf("%w: memory", ErrInvalid)
+	}
+	if c.GameMode != "" && c.GameMode != "survival" && c.GameMode != "creative" && c.GameMode != "adventure" && c.GameMode != "spectator" {
+		return fmt.Errorf("%w: game mode", ErrInvalid)
+	}
+	if c.Difficulty != "" && c.Difficulty != "peaceful" && c.Difficulty != "easy" && c.Difficulty != "normal" && c.Difficulty != "hard" {
+		return fmt.Errorf("%w: difficulty", ErrInvalid)
+	}
+	if c.MaxPlayers < 0 || c.MaxPlayers > 1000 || len(c.MOTD) > 1024 {
+		return fmt.Errorf("%w: server settings", ErrInvalid)
 	}
 	seen := make(map[string]bool)
 	for _, mod := range c.Mods {
