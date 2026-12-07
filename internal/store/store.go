@@ -54,6 +54,11 @@ type Profile struct {
 
 func now() string { return time.Now().UTC().Format(time.RFC3339Nano) }
 
+func (s *Store) AuditAction(ctx context.Context, actor int64, action, target string) error {
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO audit_log(user_id,action,target,created_at) VALUES(?,?,?,?)`, actor, action, target, now())
+	return err
+}
+
 func (s *Store) Profiles(ctx context.Context) ([]Profile, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT p.id, p.current_revision, r.config_json FROM profiles p JOIN profile_revisions r ON r.profile_id=p.id AND r.revision=p.current_revision ORDER BY p.created_at, p.id`)
 	if err != nil {

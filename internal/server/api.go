@@ -14,17 +14,25 @@ import (
 	"strconv"
 	"strings"
 
+	"liko/internal/docker"
 	"liko/internal/profile"
 	"liko/internal/store"
 )
 
 type API struct {
 	Store         *store.Store
+	Docker        *docker.Manager
 	SecureCookies bool
 	versions      *versionSource
 }
 
 func (a *API) Register(m *http.ServeMux) {
+	if a.Docker != nil {
+		m.HandleFunc("GET /api/server", a.auth("player", a.serverStatus))
+		m.HandleFunc("GET /api/server/logs", a.auth("admin", a.serverLogs))
+		m.HandleFunc("POST /api/server/stop", a.auth("admin", a.serverStop))
+		m.HandleFunc("POST /api/server/apply", a.auth("admin", a.serverApply))
+	}
 	if a.versions == nil {
 		a.versions = newVersionSource()
 	}

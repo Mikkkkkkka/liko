@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"liko/internal/docker"
 	"liko/internal/server"
 	"liko/internal/store"
 
@@ -45,7 +46,7 @@ func main() {
 	if err = storage.Migrate(context.Background()); err != nil {
 		log.Fatal(err)
 	}
-	api := &server.API{Store: storage, SecureCookies: os.Getenv("LIKO_SECURE_COOKIES") == "true"}
+	api := &server.API{Store: storage, Docker: docker.New(docker.CLI{}), SecureCookies: os.Getenv("LIKO_SECURE_COOKIES") == "true"}
 	httpServer := &http.Server{Addr: address, Handler: server.New(webDir, api), ReadHeaderTimeout: 5 * time.Second}
 	log.Printf("Liko API: http://%s", address)
 	log.Fatal(httpServer.ListenAndServe())
