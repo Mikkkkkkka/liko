@@ -1,8 +1,16 @@
-import type { Configuration, Setter, VersionCatalog } from "../types";
+import type { Dispatch, SetStateAction } from "react";
+import type { Configuration, VersionCatalog } from "../types";
 import type { ChangeEvent } from "react";
 import { useState } from "react";
 
-export default function VersionFields({ config, setConfig, versions, versionsError }: { config: Configuration; setConfig: Setter<Configuration>; versions: VersionCatalog | null; versionsError: string }) {
+interface VersionFieldsProps {
+  config: Configuration;
+  setConfig: Dispatch<SetStateAction<Configuration>>;
+  versions: VersionCatalog | null;
+  versionsError: string;
+}
+
+export default function VersionFields({ config, setConfig, versions, versionsError }: VersionFieldsProps) {
   const [manual, setManual] = useState(false);
   const minecraft = versions?.minecraft || [];
   const loaders = versions?.neoforge?.[config.minecraftVersion] || [];

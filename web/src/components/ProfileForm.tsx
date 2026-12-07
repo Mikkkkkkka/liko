@@ -1,7 +1,22 @@
-import type { Profile, FormHandler, Setter, Configuration, VersionCatalog, Tab } from "../types";
+import type { Dispatch, SetStateAction, FormEvent } from "react";
+import type { Profile, Configuration, VersionCatalog } from "../types";
 import VersionFields from "./VersionFields";
 
-export default function ProfileForm({ selected, save, id, setId, config, setConfig, versions, versionsError, eula, setEula, setTab }: { selected: Profile | null; save: FormHandler; id: string; setId: Setter<string>; config: Configuration; setConfig: Setter<Configuration>; versions: VersionCatalog | null; versionsError: string; eula: boolean; setEula: Setter<boolean>; setTab: Setter<Tab> }) {
+interface ProfileFormProps {
+  selected: Profile | null;
+  save: (event: FormEvent<HTMLFormElement>) => void;
+  id: string;
+  setId: Dispatch<SetStateAction<string>>;
+  config: Configuration;
+  setConfig: Dispatch<SetStateAction<Configuration>>;
+  versions: VersionCatalog | null;
+  versionsError: string;
+  eula: boolean;
+  setEula: Dispatch<SetStateAction<boolean>>;
+  onCancel: () => void;
+}
+
+export default function ProfileForm({ selected, save, id, setId, config, setConfig, versions, versionsError, eula, setEula, onCancel }: ProfileFormProps) {
   return (
     <section className="panel">
       <h2>{selected ? "Изменить профиль" : "Новый профиль"}</h2>
@@ -125,7 +140,7 @@ export default function ProfileForm({ selected, save, id, setId, config, setConf
           <button
             type="button"
             className="secondary"
-            onClick={() => setTab("profiles")}
+            onClick={onCancel}
           >
             Отмена
           </button>

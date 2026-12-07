@@ -1,10 +1,20 @@
 import type { User, Profile } from "../types";
 import { useEffect, useState } from "react";
-import type { ServerStatus } from "../types";
-import { errorMessage } from "../types";
-import { api } from "../api";
+import { api, errorMessage } from "../api";
 
-export default function ServerPanel({ user, profiles }: { user: User; profiles: Profile[] }) {
+interface ServerStatus {
+  available: boolean;
+  state: string;
+  profileId?: string;
+  revision?: string;
+}
+
+interface ServerPanelProps {
+  user: User;
+  profiles: Profile[];
+}
+
+export default function ServerPanel({ user, profiles }: ServerPanelProps) {
   const [status, setStatus] = useState<ServerStatus | null>(null),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),

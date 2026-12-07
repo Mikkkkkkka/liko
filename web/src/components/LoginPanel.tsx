@@ -1,5 +1,15 @@
-import type { FormHandler, Setter } from "../types";
-export default function LoginPanel({ setup, auth, username, setUsername, password, setPassword }: { setup: boolean; auth: FormHandler; username: string; setUsername: Setter<string>; password: string; setPassword: Setter<string> }) {
+import type { Dispatch, SetStateAction, FormEvent } from "react";
+
+interface LoginPanelProps {
+  setup: boolean;
+  auth: (event: FormEvent<HTMLFormElement>) => void;
+  username: string;
+  setUsername: Dispatch<SetStateAction<string>>;
+  password: string;
+  setPassword: Dispatch<SetStateAction<string>>;
+}
+
+export default function LoginPanel({ setup, auth, username, setUsername, password, setPassword }: LoginPanelProps) {
   return (
     <section className="panel login">
       <p className="eyebrow">

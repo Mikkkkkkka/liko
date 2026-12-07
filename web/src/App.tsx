@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import type { User, Profile, Configuration, VersionCatalog, AuditEntry, Role, Tab } from "./types";
-import { errorMessage } from "./types";
-import { api } from "./api";
+import type { User, Profile, Configuration, VersionCatalog, AuditEntry, Role } from "./types";
+import { api, errorMessage } from "./api";
 import LoginPanel from "./components/LoginPanel";
 import ProfilesPage from "./components/ProfilesPage";
 import ProfileForm from "./components/ProfileForm";
 import UsersPage from "./components/UsersPage";
 import AuditPage from "./components/AuditPage";
+
+type Tab = "profiles" | "edit" | "users" | "audit";
 
 const empty: Configuration = {
   name: "",
@@ -182,7 +183,7 @@ export default function App() {
             <ProfilesPage user={user} profiles={profiles} canEdit={canEdit} edit={edit} onCreate={createProfile} />
           )}
           {tab === "edit" && canEdit && (
-            <ProfileForm selected={selected} save={save} id={id} setId={setId} config={config} setConfig={setConfig} versions={versions} versionsError={versionsError} eula={eula} setEula={setEula} setTab={setTab} />
+            <ProfileForm selected={selected} save={save} id={id} setId={setId} config={config} setConfig={setConfig} versions={versions} versionsError={versionsError} eula={eula} setEula={setEula} onCancel={() => setTab("profiles")} />
           )}
           {tab === "users" && user.role === "admin" && (
             <UsersPage users={users} user={user} run={run} refresh={refresh} setUser={setUser} username={username} setUsername={setUsername} password={password} setPassword={setPassword} role={role} setRole={setRole} />

@@ -1,5 +1,9 @@
 import type { AuditEntry } from "../types";
-export default function AuditPage({ audit }: { audit: AuditEntry[] }) {
+interface AuditPageProps {
+  audit: AuditEntry[];
+}
+
+export default function AuditPage({ audit }: AuditPageProps) {
   return (
     <section className="panel">
       <h2>Журнал действий</h2>

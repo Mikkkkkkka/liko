@@ -7,3 +7,7 @@ export async function api<T = unknown>(path: string, options: RequestInit = {}):
   if (!res.ok) throw new Error(body.error || "Ошибка запроса");
   return body;
 }
+
+export function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : "Неизвестная ошибка";
+}

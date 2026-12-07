@@ -1,7 +1,22 @@
-import type { User, Setter, Role } from "../types";
+import type { Dispatch, SetStateAction } from "react";
+import type { User, Role } from "../types";
 import { api } from "../api";
 
-export default function UsersPage({ users, user, run, refresh, setUser, username, setUsername, password, setPassword, role, setRole }: { users: User[]; user: User; run: (fn: () => Promise<void>) => Promise<void>; refresh: () => Promise<void>; setUser: Setter<User | null>; username: string; setUsername: Setter<string>; password: string; setPassword: Setter<string>; role: Role; setRole: Setter<Role> }) {
+interface UsersPageProps {
+  users: User[];
+  user: User;
+  run: (fn: () => Promise<void>) => Promise<void>;
+  refresh: () => Promise<void>;
+  setUser: Dispatch<SetStateAction<User | null>>;
+  username: string;
+  setUsername: Dispatch<SetStateAction<string>>;
+  password: string;
+  setPassword: Dispatch<SetStateAction<string>>;
+  role: Role;
+  setRole: Dispatch<SetStateAction<Role>>;
+}
+
+export default function UsersPage({ users, user, run, refresh, setUser, username, setUsername, password, setPassword, role, setRole }: UsersPageProps) {
   return (
     <section className="panel">
       <h2>Пользователи</h2>
