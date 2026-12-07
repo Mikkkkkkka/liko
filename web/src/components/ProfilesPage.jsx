@@ -1,0 +1,44 @@
+import ServerPanel from "./ServerPanel";
+
+export default function ProfilesPage({ user, profiles, canEdit, edit, onCreate }) {
+  return (
+    <section>
+      <ServerPanel user={user} profiles={profiles} />
+      <div className="section-title">
+        <div>
+          <p className="eyebrow">КОНФИГУРАЦИИ</p>
+          <h1>Профили</h1>
+        </div>
+        {canEdit && (
+      <button onClick={onCreate}>
+            + Создать профиль
+          </button>
+        )}
+      </div>
+      {profiles.length === 0 ? (
+        <p>Профилей пока нет.</p>
+      ) : (
+        <div className="cards">
+          {profiles.map((p) => (
+            <article key={p.id}>
+              <span>РЕДАКЦИЯ {p.revision}</span>
+              <h2>{p.configuration.name}</h2>
+              <p>
+                Minecraft {p.configuration.minecraftVersion} · NeoForge{" "}
+                {p.configuration.loaderVersion}
+              </p>
+              <p>
+                {p.configuration.memoryMb} МБ · {p.configuration.image}
+              </p>
+              {canEdit && (
+                <button className="secondary" onClick={() => edit(p)}>
+                  Редактировать
+                </button>
+              )}
+            </article>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
