@@ -21,9 +21,21 @@ import (
 type API struct {
 	Store         *store.Store
 	SecureCookies bool
+	versions      *versionSource
 }
 
 func (a *API) Register(m *http.ServeMux) {
+	if a.versions == nil {
+		a.versions = newVersionSource()
+	}
+	m.HandleFunc("GET /api/versions", a.auth("editor", func(w http.ResponseWriter, r *http.Request, u store.User) {
+		catalog, err := a.versions.get()
+		if err != nil {
+			fail(w, http.StatusBadGateway, "Не удалось загрузить версии; можно ввести их вручную")
+			return
+		}
+		write(w, http.StatusOK, catalog)
+	}))
 	m.HandleFunc("GET /api/setup", a.setupStatus)
 	m.HandleFunc("POST /api/setup", a.setup)
 	m.HandleFunc("POST /api/login", a.login)
