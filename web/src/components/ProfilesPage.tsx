@@ -1,6 +1,7 @@
+import type { User, Profile } from "../types";
 import ServerPanel from "./ServerPanel";
 
-export default function ProfilesPage({ user, profiles, canEdit, edit, onCreate }) {
+export default function ProfilesPage({ user, profiles, canEdit, edit, onCreate }: { user: User; profiles: Profile[]; canEdit: boolean; edit: (profile: Profile) => void; onCreate: () => void }) {
   return (
     <section>
       <ServerPanel user={user} profiles={profiles} />

@@ -1,4 +1,5 @@
-export default function LoginPanel({ setup, auth, username, setUsername, password, setPassword }) {
+import type { FormHandler, Setter } from "../types";
+export default function LoginPanel({ setup, auth, username, setUsername, password, setPassword }: { setup: boolean; auth: FormHandler; username: string; setUsername: Setter<string>; password: string; setPassword: Setter<string> }) {
   return (
     <section className="panel login">
       <p className="eyebrow">
@@ -12,8 +13,8 @@ export default function LoginPanel({ setup, auth, username, setUsername, passwor
             value={username}
             onChange={(e) => setUsername(e.target.value)}
             required
-            minLength="3"
-            maxLength="32"
+            minLength={3}
+            maxLength={32}
           />
         </label>
         <label>

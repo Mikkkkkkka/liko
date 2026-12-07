@@ -1,4 +1,7 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
+import type { FormEvent } from "react";
+import type { User, Profile, Configuration, VersionCatalog, AuditEntry, Role, Tab } from "./types";
+import { errorMessage } from "./types";
 import { api } from "./api";
 import LoginPanel from "./components/LoginPanel";
 import ProfilesPage from "./components/ProfilesPage";
@@ -6,7 +9,7 @@ import ProfileForm from "./components/ProfileForm";
 import UsersPage from "./components/UsersPage";
 import AuditPage from "./components/AuditPage";
 
-const empty = {
+const empty: Configuration = {
   name: "",
   minecraftVersion: "1.21.1",
   loader: "neoforge",
@@ -21,58 +24,58 @@ const empty = {
   mods: [],
 };
 export default function App() {
-  const [user, setUser] = useState(null),
+  const [user, setUser] = useState<User | null>(null),
     [setup, setSetup] = useState(false),
     [loading, setLoading] = useState(true);
   const [error, setError] = useState(""),
-    [profiles, setProfiles] = useState([]),
-    [selected, setSelected] = useState(null);
-  const [config, setConfig] = useState(empty),
+    [profiles, setProfiles] = useState<Profile[]>([]),
+    [selected, setSelected] = useState<Profile | null>(null);
+  const [config, setConfig] = useState<Configuration>(empty),
     [id, setId] = useState(""),
     [eula, setEula] = useState(false);
   const [username, setUsername] = useState(""),
     [password, setPassword] = useState(""),
-    [role, setRole] = useState("player");
-  const [users, setUsers] = useState([]),
-    [audit, setAudit] = useState([]),
-    [tab, setTab] = useState("profiles");
-  const [versions, setVersions] = useState(null),
+    [role, setRole] = useState<Role>("player");
+  const [users, setUsers] = useState<User[]>([]),
+    [audit, setAudit] = useState<AuditEntry[]>([]),
+    [tab, setTab] = useState<Tab>("profiles");
+  const [versions, setVersions] = useState<VersionCatalog | null>(null),
     [versionsError, setVersionsError] = useState("");
-  const canEdit = user && user.role !== "player";
+  const canEdit = !!user && user.role !== "player";
   useEffect(() => {
     if (canEdit)
-      api("/versions")
+      api<VersionCatalog>("/versions")
         .then(setVersions)
-        .catch((e) => setVersionsError(e.message));
+        .catch((e) => setVersionsError(errorMessage(e)));
   }, [canEdit]);
   async function refresh() {
-    setProfiles(await api("/profiles"));
+    setProfiles(await api<Profile[]>("/profiles"));
     if (user?.role === "admin") {
-      setUsers(await api("/users"));
-      setAudit(await api("/audit"));
+      setUsers(await api<User[]>("/users"));
+      setAudit(await api<AuditEntry[]>("/audit"));
     }
   }
   useEffect(() => {
-    Promise.all([api("/setup"), api("/me").catch(() => null)])
+    Promise.all([api<{ required: boolean }>("/setup"), api<User>("/me").catch(() => null)])
       .then(([s, u]) => {
         setSetup(s.required);
         setUser(u);
       })
-      .catch((e) => setError(e.message))
+      .catch((e) => setError(errorMessage(e)))
       .finally(() => setLoading(false));
   }, []);
   useEffect(() => {
-    if (user) refresh().catch((e) => setError(e.message));
+    if (user) refresh().catch((e) => setError(errorMessage(e)));
   }, [user]);
-  async function run(fn) {
+  async function run(fn: () => Promise<void>) {
     setError("");
     try {
       await fn();
     } catch (e) {
-      setError(e.message);
+      setError(errorMessage(e));
     }
   }
-  function auth(e) {
+  function auth(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     run(async () => {
       if (setup) {
@@ -83,7 +86,7 @@ export default function App() {
         setSetup(false);
       }
       setUser(
-        await api("/login", {
+        await api<User>("/login", {
           method: "POST",
           body: JSON.stringify({ username, password }),
         }),
@@ -91,7 +94,7 @@ export default function App() {
       setPassword("");
     });
   }
-  function edit(p) {
+  function edit(p: Profile) {
     setSelected(p);
     setId(p.id);
     setConfig({ ...p.configuration, mods: p.configuration.mods || [] });
@@ -105,7 +108,7 @@ export default function App() {
     setEula(false);
     setTab("edit");
   }
-  function save(e) {
+  function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     run(async () => {
       await api(

@@ -1,6 +1,7 @@
+import type { Profile, FormHandler, Setter, Configuration, VersionCatalog, Tab } from "../types";
 import VersionFields from "./VersionFields";
 
-export default function ProfileForm({ selected, save, id, setId, config, setConfig, versions, versionsError, eula, setEula, setTab }) {
+export default function ProfileForm({ selected, save, id, setId, config, setConfig, versions, versionsError, eula, setEula, setTab }: { selected: Profile | null; save: FormHandler; id: string; setId: Setter<string>; config: Configuration; setConfig: Setter<Configuration>; versions: VersionCatalog | null; versionsError: string; eula: boolean; setEula: Setter<boolean>; setTab: Setter<Tab> }) {
   return (
     <section className="panel">
       <h2>{selected ? "Изменить профиль" : "Новый профиль"}</h2>
@@ -20,11 +21,11 @@ export default function ProfileForm({ selected, save, id, setId, config, setConf
           versions={versions}
           versionsError={versionsError}
         />
-        {[
+        {([
           ["name", "Название"],
           ["image", "Docker-образ"],
           ["motd", "Описание сервера"],
-        ].map(([key, label]) => (
+        ] as const).map(([key, label]) => (
           <label key={key}>
             {label}
             <input

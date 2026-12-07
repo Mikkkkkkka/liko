@@ -1,4 +1,4 @@
-export async function api(path, options = {}) {
+export async function api<T = unknown>(path: string, options: RequestInit = {}): Promise<T> {
   const res = await fetch("/api" + path, {
     ...options,
     headers: { "Content-Type": "application/json" },

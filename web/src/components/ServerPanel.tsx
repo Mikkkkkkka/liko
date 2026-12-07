@@ -1,17 +1,20 @@
+import type { User, Profile } from "../types";
 import { useEffect, useState } from "react";
+import type { ServerStatus } from "../types";
+import { errorMessage } from "../types";
 import { api } from "../api";
 
-export default function ServerPanel({ user, profiles }) {
-  const [status, setStatus] = useState(null),
+export default function ServerPanel({ user, profiles }: { user: User; profiles: Profile[] }) {
+  const [status, setStatus] = useState<ServerStatus | null>(null),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [logs, setLogs] = useState("");
   async function refresh() {
     try {
-      setStatus(await api("/server"));
+      setStatus(await api<ServerStatus>("/server"));
       setError("");
     } catch (e) {
-      setError(e.message);
+      setError(errorMessage(e));
     }
   }
   useEffect(() => {
@@ -19,14 +22,14 @@ export default function ServerPanel({ user, profiles }) {
     const timer = setInterval(refresh, 10000);
     return () => clearInterval(timer);
   }, []);
-  async function action(path, body) {
+  async function action(path: string, body?: { id: string; revision: number }) {
     setBusy(true);
     setError("");
     try {
       await api(path, { method: "POST", body: JSON.stringify(body || {}) });
       await refresh();
     } catch (e) {
-      setError(e.message);
+      setError(errorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -53,9 +56,9 @@ export default function ServerPanel({ user, profiles }) {
               disabled={busy}
               onClick={async () => {
                 try {
-                  setLogs((await api("/server/logs")).logs);
+                  setLogs((await api<{ logs: string }>("/server/logs")).logs);
                 } catch (e) {
-                  setError(e.message);
+                  setError(errorMessage(e));
                 }
               }}
             >

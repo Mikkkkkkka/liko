@@ -1,16 +1,18 @@
+import type { Configuration, Setter, VersionCatalog } from "../types";
+import type { ChangeEvent } from "react";
 import { useState } from "react";
 
-export default function VersionFields({ config, setConfig, versions, versionsError }) {
+export default function VersionFields({ config, setConfig, versions, versionsError }: { config: Configuration; setConfig: Setter<Configuration>; versions: VersionCatalog | null; versionsError: string }) {
   const [manual, setManual] = useState(false);
   const minecraft = versions?.minecraft || [];
   const loaders = versions?.neoforge?.[config.minecraftVersion] || [];
-  const changeMinecraft = (e) =>
+  const changeMinecraft = (e: ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
     setConfig({
       ...config,
       minecraftVersion: e.target.value,
       loaderVersion: "",
     });
-  const changeLoader = (e) =>
+  const changeLoader = (e: ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
     setConfig({ ...config, loaderVersion: e.target.value });
   return (
     <>

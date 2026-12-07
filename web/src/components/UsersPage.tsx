@@ -1,6 +1,7 @@
+import type { User, Setter, Role } from "../types";
 import { api } from "../api";
 
-export default function UsersPage({ users, user, run, refresh, setUser, username, setUsername, password, setPassword, role, setRole }) {
+export default function UsersPage({ users, user, run, refresh, setUser, username, setUsername, password, setPassword, role, setRole }: { users: User[]; user: User; run: (fn: () => Promise<void>) => Promise<void>; refresh: () => Promise<void>; setUser: Setter<User | null>; username: string; setUsername: Setter<string>; password: string; setPassword: Setter<string>; role: Role; setRole: Setter<Role> }) {
   return (
     <section className="panel">
       <h2>Пользователи</h2>
@@ -16,7 +17,7 @@ export default function UsersPage({ users, user, run, refresh, setUser, username
                   body: JSON.stringify({ role: e.target.value }),
                 });
                 await refresh();
-                if (u.id === user.id) setUser(await api("/me"));
+                if (u.id === user.id) setUser(await api<User>("/me"));
               })
             }
           >
@@ -45,8 +46,8 @@ export default function UsersPage({ users, user, run, refresh, setUser, username
           Логин
           <input
             required
-            minLength="3"
-            maxLength="32"
+            minLength={3}
+            maxLength={32}
             value={username}
             onChange={(e) => setUsername(e.target.value)}
           />
@@ -56,7 +57,7 @@ export default function UsersPage({ users, user, run, refresh, setUser, username
           <input
             type="password"
             required
-            minLength="12"
+            minLength={12}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />
@@ -65,7 +66,7 @@ export default function UsersPage({ users, user, run, refresh, setUser, username
           Роль
           <select
             value={role}
-            onChange={(e) => setRole(e.target.value)}
+            onChange={(e) => setRole(e.target.value as Role)}
           >
             <option value="player">Игрок</option>
             <option value="editor">Редактор</option>
