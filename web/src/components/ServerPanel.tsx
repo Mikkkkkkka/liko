@@ -1,6 +1,7 @@
 import type { User, Profile } from "../types";
 import { useEffect, useState } from "react";
 import { api, errorMessage } from "../api";
+import { selectWorld } from "./worldSelection";
 
 interface ServerStatus {
   available: boolean;
@@ -180,11 +181,11 @@ export default function ServerPanel({ user, profiles }: ServerPanelProps) {
               </select>
               <select
                 aria-label={`Мир ${p.configuration.name}`}
-                value={
-                  selectedWorlds[p.id] ??
-                  (status?.profileId === p.id ? status.world : undefined) ??
-                  "world"
-                }
+                value={selectWorld(
+                  worlds[p.id],
+                  selectedWorlds[p.id],
+                  status?.profileId === p.id ? status.world : undefined,
+                )}
                 onChange={(e) =>
                   setSelectedWorlds({
                     ...selectedWorlds,
@@ -192,22 +193,26 @@ export default function ServerPanel({ user, profiles }: ServerPanelProps) {
                   })
                 }
               >
-                {(worlds[p.id] || [{ name: "world", seed: "" }]).map((w) => (
+                {!worlds[p.id]?.length && (
+                  <option value="">Нет доступных миров</option>
+                )}
+                {(worlds[p.id] || []).map((w) => (
                   <option key={w.name} value={w.name}>
                     {w.name}
                   </option>
                 ))}
               </select>
               <button
-                disabled={busy || (worlds[p.id]?.length === 0)}
+                disabled={busy || !worlds[p.id]?.length}
                 onClick={() =>
                   action("/server/apply", {
                     id: p.id,
                     revision: revisions[p.id] ?? p.revision,
-                    world:
-                      selectedWorlds[p.id] ??
-                      (status?.profileId === p.id ? status.world : undefined) ??
-                      "world",
+                    world: selectWorld(
+                      worlds[p.id],
+                      selectedWorlds[p.id],
+                      status?.profileId === p.id ? status.world : undefined,
+                    ),
                   })
                 }
               >
@@ -221,16 +226,46 @@ export default function ServerPanel({ user, profiles }: ServerPanelProps) {
               {(worlds[p.id] || []).map((world) => (
                 <div className="user-row" key={world.name}>
                   <span>{world.name}</span>
-                  <button className="secondary" disabled={busy || status?.state === "running"} onClick={async () => {
-                    if (!window.confirm(`Удалить мир «${world.name}» из профиля «${p.configuration.name}»? Его файлы будут удалены без возможности восстановления.`)) return;
-                    setBusy(true); setError("");
-                    try {
-                      await api(`/profiles/${encodeURIComponent(p.id)}/worlds/${encodeURIComponent(world.name)}`, {method:"DELETE"});
-                      const remaining = (worlds[p.id] || []).filter(w => w.name !== world.name);
-                      setSelectedWorlds(current => ({ ...current, [p.id]: remaining[0]?.name ?? "" }));
-                      await loadWorlds();
-                    } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
-                  }}>Удалить</button>
+                  <button
+                    className="secondary"
+                    disabled={busy || status?.state === "running"}
+                    onClick={async () => {
+                      if (
+                        !window.confirm(
+                          `Удалить мир «${world.name}» из профиля «${p.configuration.name}»? Его файлы будут удалены без возможности восстановления.`,
+                        )
+                      )
+                        return;
+                      setBusy(true);
+                      setError("");
+                      try {
+                        await api(
+                          `/profiles/${encodeURIComponent(p.id)}/worlds/${encodeURIComponent(world.name)}`,
+                          { method: "DELETE" },
+                        );
+                        const remaining = (worlds[p.id] || []).filter(
+                          (w) => w.name !== world.name,
+                        );
+                        setSelectedWorlds((current) => ({
+                          ...current,
+                          [p.id]: selectWorld(
+                            remaining,
+                            current[p.id],
+                            status?.profileId === p.id
+                              ? status.world
+                              : undefined,
+                          ),
+                        }));
+                        await loadWorlds();
+                      } catch (e) {
+                        setError(errorMessage(e));
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  >
+                    Удалить
+                  </button>
                 </div>
               ))}
             </div>
