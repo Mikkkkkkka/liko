@@ -50,6 +50,11 @@ func (a *API) Register(m *http.ServeMux) {
 	m.HandleFunc("POST /api/logout", a.auth("player", a.logout))
 	m.HandleFunc("GET /api/me", a.auth("player", func(w http.ResponseWriter, r *http.Request, u store.User) { write(w, 200, u) }))
 	m.HandleFunc("GET /api/profiles", a.auth("player", a.listProfiles))
+	m.HandleFunc("GET /api/profiles/{id}/worlds", a.auth("player", a.worlds))
+	m.HandleFunc("POST /api/profiles/{id}/worlds", a.auth("editor", a.createWorld))
+	if a.Docker != nil {
+		m.HandleFunc("DELETE /api/profiles/{id}/worlds/{world}", a.auth("admin", a.deleteWorld))
+	}
 	m.HandleFunc("POST /api/profiles", a.auth("editor", a.saveProfile))
 	m.HandleFunc("PUT /api/profiles/{id}", a.auth("editor", a.saveProfile))
 	m.HandleFunc("GET /api/profiles/{id}/revisions/{revision}", a.auth("player", a.getRevision))

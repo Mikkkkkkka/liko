@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"net/http"
 
 	"liko/internal/docker"
@@ -40,6 +41,7 @@ func (a *API) serverApply(w http.ResponseWriter, r *http.Request, u store.User) 
 	var req struct {
 		ID       string `json:"id"`
 		Revision int    `json:"revision"`
+		World    string `json:"world"`
 	}
 	if !decode(w, r, &req) {
 		return
@@ -55,9 +57,104 @@ func (a *API) serverApply(w http.ResponseWriter, r *http.Request, u store.User) 
 		fail(w, 500, "Ошибка журнала")
 		return
 	}
-	if err = a.Docker.Apply(ctx, p); err != nil {
+	if req.World == "" {
+		req.World = "world"
+	}
+	worlds, err := a.Store.Worlds(ctx, req.ID)
+	if err != nil {
+		fail(w, 500, "Ошибка базы данных")
+		return
+	}
+	var selected *store.World
+	for i := range worlds {
+		if worlds[i].Name == req.World {
+			selected = &worlds[i]
+			break
+		}
+	}
+	if selected == nil {
+		fail(w, 404, "Мир не найден")
+		return
+	}
+	check := func() error {
+		worlds, err := a.Store.Worlds(ctx, req.ID)
+		if err != nil {
+			return err
+		}
+		for _, world := range worlds {
+			if world.Name == req.World {
+				return nil
+			}
+		}
+		return errors.New("мир больше не существует")
+	}
+	if err = a.Docker.ApplyWorldChecked(ctx, p, *selected, check); err != nil {
 		fail(w, 502, err.Error())
 		return
 	}
 	write(w, 200, map[string]bool{"ok": true})
+}
+
+func (a *API) deleteWorld(w http.ResponseWriter, r *http.Request, u store.User) {
+	id, name := r.PathValue("id"), r.PathValue("world")
+	ctx, cancel := docker.TimeoutContext()
+	defer cancel()
+	profiles, err := a.Store.Profiles(ctx)
+	if err != nil {
+		fail(w, 500, "Ошибка базы данных")
+		return
+	}
+	var image string
+	for _, p := range profiles {
+		if p.ID == id {
+			image = p.Configuration.Image
+			break
+		}
+	}
+	if image == "" {
+		fail(w, 404, "Профиль не найден")
+		return
+	}
+	check := func() error {
+		worlds, err := a.Store.Worlds(ctx, id)
+		if err != nil {
+			return err
+		}
+		for _, world := range worlds {
+			if world.Name == name {
+				return nil
+			}
+		}
+		return store.ErrNotFound
+	}
+	err = a.Docker.DeleteWorld(ctx, id, name, image, check, func() error { return a.Store.DeleteWorld(ctx, u.ID, id, name) })
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			fail(w, 404, "Мир не найден")
+		} else {
+			fail(w, 409, err.Error())
+		}
+		return
+	}
+	write(w, 200, map[string]bool{"ok": true})
+}
+
+func (a *API) worlds(w http.ResponseWriter, r *http.Request, u store.User) {
+	list, err := a.Store.Worlds(r.Context(), r.PathValue("id"))
+	if err != nil {
+		fail(w, 500, "Ошибка базы данных")
+		return
+	}
+	write(w, 200, list)
+}
+func (a *API) createWorld(w http.ResponseWriter, r *http.Request, u store.User) {
+	var world store.World
+	if !decode(w, r, &world) {
+		return
+	}
+	if err := a.Store.CreateWorld(r.Context(), u.ID, r.PathValue("id"), world); err != nil {
+		fail(w, 400, err.Error())
+		return
+	}
+	write(w, 201, world)
 }

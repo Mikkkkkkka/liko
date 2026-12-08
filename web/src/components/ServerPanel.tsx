@@ -8,6 +8,12 @@ interface ServerStatus {
   profileId?: string;
   revision?: string;
   health?: string;
+  world?: string;
+}
+
+interface World {
+  name: string;
+  seed: string;
 }
 
 interface ServerPanelProps {
@@ -21,6 +27,27 @@ export default function ServerPanel({ user, profiles }: ServerPanelProps) {
     [busy, setBusy] = useState(false),
     [logs, setLogs] = useState("");
   const [revisions, setRevisions] = useState<Record<string, number>>({});
+  const [worlds, setWorlds] = useState<Record<string, World[]>>({});
+  const [selectedWorlds, setSelectedWorlds] = useState<Record<string, string>>(
+    {},
+  );
+  const [worldName, setWorldName] = useState<Record<string, string>>({});
+  const [worldSeed, setWorldSeed] = useState<Record<string, string>>({});
+  async function loadWorlds() {
+    const entries = await Promise.all(
+      profiles.map(
+        async (p) =>
+          [
+            p.id,
+            await api<World[]>(`/profiles/${encodeURIComponent(p.id)}/worlds`),
+          ] as const,
+      ),
+    );
+    setWorlds(Object.fromEntries(entries));
+  }
+  useEffect(() => {
+    loadWorlds().catch((e) => setError(errorMessage(e)));
+  }, [profiles]);
   async function refresh() {
     try {
       setStatus(await api<ServerStatus>("/server"));
@@ -34,7 +61,10 @@ export default function ServerPanel({ user, profiles }: ServerPanelProps) {
     const timer = setInterval(refresh, 10000);
     return () => clearInterval(timer);
   }, []);
-  async function action(path: string, body?: { id: string; revision: number }) {
+  async function action(
+    path: string,
+    body?: { id: string; revision: number; world: string },
+  ) {
     setBusy(true);
     setError("");
     try {
@@ -54,10 +84,59 @@ export default function ServerPanel({ user, profiles }: ServerPanelProps) {
           Состояние: {status.state}{" "}
           {status.profileId &&
             `· ${status.profileId}, редакция ${status.revision}`}
-          {status.state === "running" && ` · ${status.health === "healthy" ? "готов к подключениям" : status.health === "starting" ? "запускается" : status.health === "unhealthy" ? "проверка готовности не пройдена" : "готовность неизвестна"}`}
+          {status.world && ` · мир ${status.world}`}
+          {status.state === "running" &&
+            ` · ${status.health === "healthy" ? "готов к подключениям" : status.health === "starting" ? "запускается" : status.health === "unhealthy" ? "проверка готовности не пройдена" : "готовность неизвестна"}`}
         </p>
       )}
       {error && <p className="error">{error}</p>}
+      {user.role !== "player" &&
+        profiles.map((p) => (
+          <form
+            key={p.id}
+            onSubmit={async (e) => {
+              e.preventDefault();
+              try {
+                await api(`/profiles/${encodeURIComponent(p.id)}/worlds`, {
+                  method: "POST",
+                  body: JSON.stringify({
+                    name: worldName[p.id] || "",
+                    seed: worldSeed[p.id] || "",
+                  }),
+                });
+                setWorldName({ ...worldName, [p.id]: "" });
+                setWorldSeed({ ...worldSeed, [p.id]: "" });
+                await loadWorlds();
+              } catch (e) {
+                setError(errorMessage(e));
+              }
+            }}
+          >
+            <h3>Новый мир: {p.configuration.name}</h3>
+            <label>
+              Имя (латинские буквы, цифры, - и _)
+              <input
+                required
+                pattern="[A-Za-z0-9][A-Za-z0-9_-]{0,47}"
+                value={worldName[p.id] || ""}
+                onChange={(e) =>
+                  setWorldName({ ...worldName, [p.id]: e.target.value })
+                }
+              />
+            </label>
+            <label>
+              Seed (необязательно)
+              <input
+                value={worldSeed[p.id] || ""}
+                onChange={(e) =>
+                  setWorldSeed({ ...worldSeed, [p.id]: e.target.value })
+                }
+                maxLength={128}
+              />
+            </label>
+            <button disabled={busy}>Создать мир</button>
+          </form>
+        ))}
       {user.role === "admin" && (
         <>
           <div className="user-row">
@@ -83,17 +162,77 @@ export default function ServerPanel({ user, profiles }: ServerPanelProps) {
               <span>
                 {p.configuration.name} · редакция {p.revision}
               </span>
-              <select aria-label={`Редакция ${p.configuration.name}`} value={revisions[p.id] ?? p.revision} onChange={(e) => setRevisions({ ...revisions, [p.id]: Number(e.target.value) })}>
-                {Array.from({ length: p.revision }, (_, i) => p.revision - i).map((number) => <option key={number} value={number}>Редакция {number}</option>)}
+              <select
+                aria-label={`Редакция ${p.configuration.name}`}
+                value={revisions[p.id] ?? p.revision}
+                onChange={(e) =>
+                  setRevisions({ ...revisions, [p.id]: Number(e.target.value) })
+                }
+              >
+                {Array.from(
+                  { length: p.revision },
+                  (_, i) => p.revision - i,
+                ).map((number) => (
+                  <option key={number} value={number}>
+                    Редакция {number}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label={`Мир ${p.configuration.name}`}
+                value={
+                  selectedWorlds[p.id] ??
+                  (status?.profileId === p.id ? status.world : undefined) ??
+                  "world"
+                }
+                onChange={(e) =>
+                  setSelectedWorlds({
+                    ...selectedWorlds,
+                    [p.id]: e.target.value,
+                  })
+                }
+              >
+                {(worlds[p.id] || [{ name: "world", seed: "" }]).map((w) => (
+                  <option key={w.name} value={w.name}>
+                    {w.name}
+                  </option>
+                ))}
               </select>
               <button
-                disabled={busy}
+                disabled={busy || (worlds[p.id]?.length === 0)}
                 onClick={() =>
-                  action("/server/apply", { id: p.id, revision: revisions[p.id] ?? p.revision })
+                  action("/server/apply", {
+                    id: p.id,
+                    revision: revisions[p.id] ?? p.revision,
+                    world:
+                      selectedWorlds[p.id] ??
+                      (status?.profileId === p.id ? status.world : undefined) ??
+                      "world",
+                  })
                 }
               >
                 Запустить / применить
               </button>
+            </div>
+          ))}
+          {profiles.map((p) => (
+            <div key={`delete-${p.id}`}>
+              <h3>Миры: {p.configuration.name}</h3>
+              {(worlds[p.id] || []).map((world) => (
+                <div className="user-row" key={world.name}>
+                  <span>{world.name}</span>
+                  <button className="secondary" disabled={busy || status?.state === "running"} onClick={async () => {
+                    if (!window.confirm(`Удалить мир «${world.name}» из профиля «${p.configuration.name}»? Его файлы будут удалены без возможности восстановления.`)) return;
+                    setBusy(true); setError("");
+                    try {
+                      await api(`/profiles/${encodeURIComponent(p.id)}/worlds/${encodeURIComponent(world.name)}`, {method:"DELETE"});
+                      const remaining = (worlds[p.id] || []).filter(w => w.name !== world.name);
+                      setSelectedWorlds(current => ({ ...current, [p.id]: remaining[0]?.name ?? "" }));
+                      await loadWorlds();
+                    } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
+                  }}>Удалить</button>
+                </div>
+              ))}
             </div>
           ))}
           {busy && (

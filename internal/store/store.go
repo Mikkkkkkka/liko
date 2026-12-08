@@ -28,7 +28,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 	if err = tx.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version); err != nil {
 		return err
 	}
-	if version > 1 {
+	if version > 2 {
 		return fmt.Errorf("unsupported database version %d", version)
 	}
 	if version == 0 {
@@ -39,6 +39,14 @@ CREATE TABLE profiles (id TEXT PRIMARY KEY, current_revision INTEGER NOT NULL, c
 CREATE TABLE profile_revisions (profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE, revision INTEGER NOT NULL, config_json TEXT NOT NULL, eula_accepted INTEGER NOT NULL CHECK(eula_accepted=1), created_by INTEGER NOT NULL REFERENCES users(id), created_at TEXT NOT NULL, PRIMARY KEY(profile_id, revision));
 CREATE TABLE audit_log (id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES users(id), action TEXT NOT NULL, target TEXT NOT NULL, created_at TEXT NOT NULL);
 PRAGMA user_version = 1;`)
+		if err != nil {
+			return err
+		}
+	}
+	if version < 2 {
+		_, err = tx.ExecContext(ctx, `CREATE TABLE worlds (profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE, name TEXT NOT NULL, seed TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, PRIMARY KEY(profile_id,name));
+INSERT INTO worlds(profile_id,name,seed,created_at) SELECT id,'world','',created_at FROM profiles;
+PRAGMA user_version=2;`)
 		if err != nil {
 			return err
 		}
@@ -122,6 +130,9 @@ func (s *Store) SaveProfile(ctx context.Context, actor int64, id string, expecte
 		}
 		if count != 1 {
 			return Profile{}, ErrConflict
+		}
+		if _, err = tx.ExecContext(ctx, `INSERT INTO worlds(profile_id,name,seed,created_at) VALUES(?,'world','',?)`, id, now()); err != nil {
+			return Profile{}, err
 		}
 	} else {
 		result, err := tx.ExecContext(ctx, `UPDATE profiles SET current_revision=current_revision+1 WHERE id=? AND current_revision=?`, id, expected)

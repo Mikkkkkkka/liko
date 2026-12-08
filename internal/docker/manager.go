@@ -39,6 +39,7 @@ type Status struct {
 	ProfileID string `json:"profileId,omitempty"`
 	Revision  string `json:"revision,omitempty"`
 	Health    string `json:"health,omitempty"`
+	World     string `json:"world,omitempty"`
 	Error     string `json:"error,omitempty"`
 }
 type Manager struct {
@@ -102,7 +103,11 @@ func (m *Manager) status(ctx context.Context) (Status, error) {
 	if i.State.Health != nil {
 		health = i.State.Health.Status
 	}
-	return Status{Available: true, State: i.State.Status, ProfileID: i.Config.Labels["org.liko.profile"], Revision: i.Config.Labels["org.liko.revision"], Health: health}, nil
+	world := i.Config.Labels["org.liko.world"]
+	if world == "" {
+		world = "world"
+	}
+	return Status{Available: true, State: i.State.Status, ProfileID: i.Config.Labels["org.liko.profile"], Revision: i.Config.Labels["org.liko.revision"], Health: health, World: world}, nil
 }
 
 // recoverPrevious restores the name when an interrupted switch left only the old container.
@@ -159,8 +164,19 @@ func (m *Manager) Stop(ctx context.Context) error {
 
 // Apply pulls the image before stopping the old container. Data is kept in a named volume.
 func (m *Manager) Apply(ctx context.Context, p store.Profile) error {
+	return m.ApplyWorld(ctx, p, store.World{Name: "world"})
+}
+func (m *Manager) ApplyWorld(ctx context.Context, p store.Profile, world store.World) error {
+	return m.ApplyWorldChecked(ctx, p, world, nil)
+}
+func (m *Manager) ApplyWorldChecked(ctx context.Context, p store.Profile, world store.World, check func() error) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if check != nil {
+		if err := check(); err != nil {
+			return err
+		}
+	}
 	if err := m.recoverPrevious(ctx); err != nil {
 		return err
 	}
@@ -191,7 +207,7 @@ func (m *Manager) Apply(ctx context.Context, p store.Profile) error {
 	sum := sha256.Sum256([]byte(p.ID))
 	volume := "liko-profile-" + hex.EncodeToString(sum[:16])
 	c := p.Configuration
-	args := []string{"create", "--name", containerName, "--label", label + "=true", "--label", "org.liko.profile=" + p.ID, "--label", "org.liko.revision=" + strconv.Itoa(p.Revision), "--mount", "type=volume,source=" + volume + ",target=/data", "-p", "25565:25565", "-e", "EULA=TRUE", "-e", "TYPE=NEOFORGE", "-e", "VERSION=" + c.MinecraftVersion, "-e", "NEOFORGE_VERSION=" + c.LoaderVersion, "-e", "MEMORY=" + strconv.Itoa(c.MemoryMB) + "M", "-e", "MODE=" + c.GameMode, "-e", "DIFFICULTY=" + c.Difficulty, "-e", "MAX_PLAYERS=" + strconv.Itoa(c.MaxPlayers), "-e", "PVP=" + strconv.FormatBool(c.PVP), "-e", "MOTD=" + c.MOTD, c.Image}
+	args := []string{"create", "--name", containerName, "--label", label + "=true", "--label", "org.liko.profile=" + p.ID, "--label", "org.liko.revision=" + strconv.Itoa(p.Revision), "--label", "org.liko.world=" + world.Name, "--mount", "type=volume,source=" + volume + ",target=/data", "-p", "25565:25565", "-e", "EULA=TRUE", "-e", "TYPE=NEOFORGE", "-e", "LEVEL=" + world.Name, "-e", "SEED=" + world.Seed, "-e", "VERSION=" + c.MinecraftVersion, "-e", "NEOFORGE_VERSION=" + c.LoaderVersion, "-e", "MEMORY=" + strconv.Itoa(c.MemoryMB) + "M", "-e", "MODE=" + c.GameMode, "-e", "DIFFICULTY=" + c.Difficulty, "-e", "MAX_PLAYERS=" + strconv.Itoa(c.MaxPlayers), "-e", "PVP=" + strconv.FormatBool(c.PVP), "-e", "MOTD=" + c.MOTD, c.Image}
 	if _, err = m.runner.Run(ctx, args...); err != nil {
 		if old != nil {
 			if _, restoreErr := m.runner.Run(ctx, "rename", containerName+"-previous", containerName); restoreErr != nil {
@@ -215,6 +231,67 @@ func (m *Manager) Apply(ctx context.Context, p store.Profile) error {
 		if _, err = m.runner.Run(ctx, "rm", containerName+"-previous"); err != nil {
 			return fmt.Errorf("новый контейнер запущен, но предыдущий не удалён: %w", err)
 		}
+	}
+	return nil
+}
+
+func profileVolume(id string) string {
+	sum := sha256.Sum256([]byte(id))
+	return "liko-profile-" + hex.EncodeToString(sum[:16])
+}
+
+// DeleteWorld holds the same lock as server switches throughout validation and deletion.
+func (m *Manager) DeleteWorld(ctx context.Context, id, name, image string, check, commit func() error) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !store.ValidWorldName(name) {
+		return errors.New("некорректное имя мира")
+	}
+	if !strings.HasPrefix(image, "itzg/minecraft-server:") || strings.ContainsAny(image, " \t\r\n") {
+		return errors.New("недопустимый образ")
+	}
+	if err := check(); err != nil {
+		return err
+	}
+	if err := m.recoverPrevious(ctx); err != nil {
+		return err
+	}
+	current, err := m.inspect(ctx)
+	if err != nil {
+		return err
+	}
+	if current != nil && current.State.Running {
+		return errors.New("останови сервер перед удалением мира")
+	}
+	volume := profileVolume(id)
+	active, err := m.runner.Run(ctx, "ps", "-q", "--filter", "volume="+volume)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(active) != "" {
+		return errors.New("volume используется работающим контейнером")
+	}
+	// An absent volume means the profile has never been launched. Never create it here.
+	volumes, err := m.runner.Run(ctx, "volume", "ls", "-q", "--filter", "name=^"+volume+"$")
+	if err != nil {
+		return err
+	}
+	found := false
+	for _, v := range strings.Fields(volumes) {
+		if v == volume {
+			found = true
+			break
+		}
+	}
+	if found {
+		// The path is derived from a validated single path component and passed as an argument.
+		_, err = m.runner.Run(ctx, "run", "--rm", "--network", "none", "--mount", "type=volume,source="+volume+",target=/data", "--entrypoint", "/bin/sh", image, "-c", `rm -rf -- "/data/$1"`, "liko-delete", name)
+		if err != nil {
+			return fmt.Errorf("не удалось удалить файлы мира: %w", err)
+		}
+	}
+	if err = commit(); err != nil {
+		return fmt.Errorf("файлы удалены, но не удалось обновить базу; повтори удаление: %w", err)
 	}
 	return nil
 }

@@ -67,6 +67,15 @@ func TestAccountsRolesAndRevisions(t *testing.T) {
 	editor := w.Result().Cookies()[0]
 	check(request("GET", "/api/users", "", editor), 403)
 	check(request("POST", "/api/profiles", body, editor), 200)
+	check(request("POST", "/api/profiles/friends/worlds", `{"name":"new_world","seed":"123"}`, player), 403)
+	check(request("POST", "/api/profiles/friends/worlds", `{"name":"../unsafe","seed":"123"}`, editor), 400)
+	check(request("POST", "/api/profiles/friends/worlds", `{"name":"new_world","seed":"123"}`, editor), 201)
+	check(request("POST", "/api/profiles/friends/worlds", `{"name":"new_world","seed":"123"}`, editor), 400)
+	w = request("GET", "/api/profiles/friends/worlds", "", player)
+	check(w, 200)
+	if !strings.Contains(w.Body.String(), `"name":"world"`) || !strings.Contains(w.Body.String(), `"name":"new_world"`) {
+		t.Fatalf("world list: %s", w.Body.String())
+	}
 	updated := strings.Replace(strings.Replace(body, `"expectedRevision":0`, `"expectedRevision":1`, 1), `"name":"Friends"`, `"name":"New name"`, 1)
 	check(request("PUT", "/api/profiles/friends", updated, editor), 200)
 	check(request("PUT", "/api/profiles/friends", updated, admin), 409)
