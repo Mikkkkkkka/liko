@@ -3,6 +3,7 @@ package docker
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -14,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"liko/internal/modfiles"
 	"liko/internal/store"
 )
 
@@ -45,9 +47,11 @@ type Status struct {
 type Manager struct {
 	mu     sync.Mutex
 	runner Runner
+	mods   *modfiles.Files
 }
 
-func New(r Runner) *Manager { return &Manager{runner: r} }
+func New(r Runner) *Manager                               { return &Manager{runner: r} }
+func NewWithMods(r Runner, mods *modfiles.Files) *Manager { return &Manager{runner: r, mods: mods} }
 
 type inspection struct {
 	Config struct {
@@ -183,8 +187,26 @@ func (m *Manager) ApplyWorldChecked(ctx context.Context, p store.Profile, world 
 	if !strings.HasPrefix(p.Configuration.Image, "itzg/minecraft-server:") || strings.ContainsAny(p.Configuration.Image, " \t\r\n") {
 		return errors.New("разрешены только образы itzg/minecraft-server с явным тегом")
 	}
-	if len(p.Configuration.Mods) > 0 {
-		return errors.New("управление файлами модов ещё не реализовано")
+	modPaths := map[string]string{}
+	for _, mod := range p.Configuration.Mods {
+		if m.mods == nil {
+			return errors.New("хранилище модов недоступно")
+		}
+		path, err := m.mods.Verify(mod.SHA256)
+		if err != nil {
+			return err
+		}
+		if mod.Side != "client" {
+			modPaths[mod.FileName] = path
+		}
+	}
+	modVolume := ""
+	if m.mods != nil {
+		var nonce [16]byte
+		if _, err := rand.Read(nonce[:]); err != nil {
+			return err
+		}
+		modVolume = "liko-mods-" + hex.EncodeToString(nonce[:])
 	}
 	old, err := m.inspect(ctx)
 	if err != nil {
@@ -208,7 +230,16 @@ func (m *Manager) ApplyWorldChecked(ctx context.Context, p store.Profile, world 
 	volume := "liko-profile-" + hex.EncodeToString(sum[:16])
 	c := p.Configuration
 	args := []string{"create", "--name", containerName, "--label", label + "=true", "--label", "org.liko.profile=" + p.ID, "--label", "org.liko.revision=" + strconv.Itoa(p.Revision), "--label", "org.liko.world=" + world.Name, "--mount", "type=volume,source=" + volume + ",target=/data", "-p", "25565:25565", "-e", "EULA=TRUE", "-e", "TYPE=NEOFORGE", "-e", "LEVEL=" + world.Name, "-e", "SEED=" + world.Seed, "-e", "VERSION=" + c.MinecraftVersion, "-e", "NEOFORGE_VERSION=" + c.LoaderVersion, "-e", "MEMORY=" + strconv.Itoa(c.MemoryMB) + "M", "-e", "MODE=" + c.GameMode, "-e", "DIFFICULTY=" + c.Difficulty, "-e", "MAX_PLAYERS=" + strconv.Itoa(c.MaxPlayers), "-e", "PVP=" + strconv.FormatBool(c.PVP), "-e", "MOTD=" + c.MOTD, c.Image}
+	if modVolume != "" {
+		args = append(args[:len(args)-1], "--label", "org.liko.mods-volume="+modVolume, "--mount", "type=volume,source="+modVolume+",target=/data/mods,volume-nocopy", c.Image)
+	}
+	cleanupModVolume := func() {
+		if modVolume != "" {
+			_, _ = m.runner.Run(ctx, "volume", "rm", modVolume)
+		}
+	}
 	if _, err = m.runner.Run(ctx, args...); err != nil {
+		cleanupModVolume()
 		if old != nil {
 			if _, restoreErr := m.runner.Run(ctx, "rename", containerName+"-previous", containerName); restoreErr != nil {
 				return errors.Join(err, fmt.Errorf("не удалось вернуть прежний контейнер: %w", restoreErr))
@@ -216,10 +247,25 @@ func (m *Manager) ApplyWorldChecked(ctx context.Context, p store.Profile, world 
 		}
 		return err
 	}
+	for name, path := range modPaths {
+		if _, err = m.runner.Run(ctx, "cp", path, containerName+":/data/mods/"+name); err != nil {
+			if _, removeErr := m.runner.Run(ctx, "rm", containerName); removeErr != nil {
+				return errors.Join(err, removeErr)
+			}
+			cleanupModVolume()
+			if old != nil {
+				if _, restoreErr := m.runner.Run(ctx, "rename", containerName+"-previous", containerName); restoreErr != nil {
+					return errors.Join(err, restoreErr)
+				}
+			}
+			return fmt.Errorf("не удалось подготовить мод %s: %w", name, err)
+		}
+	}
 	if _, err = m.runner.Run(ctx, "start", containerName); err != nil {
 		if _, removeErr := m.runner.Run(ctx, "rm", containerName); removeErr != nil {
 			return errors.Join(err, fmt.Errorf("не удалось удалить незапущенный контейнер: %w", removeErr))
 		}
+		cleanupModVolume()
 		if old != nil {
 			if _, restoreErr := m.runner.Run(ctx, "rename", containerName+"-previous", containerName); restoreErr != nil {
 				return errors.Join(err, fmt.Errorf("не удалось вернуть прежний контейнер: %w", restoreErr))
@@ -230,6 +276,12 @@ func (m *Manager) ApplyWorldChecked(ctx context.Context, p store.Profile, world 
 	if old != nil {
 		if _, err = m.runner.Run(ctx, "rm", containerName+"-previous"); err != nil {
 			return fmt.Errorf("новый контейнер запущен, но предыдущий не удалён: %w", err)
+		}
+		oldVolume := old.Config.Labels["org.liko.mods-volume"]
+		if strings.HasPrefix(oldVolume, "liko-mods-") && len(oldVolume) == len("liko-mods-")+32 {
+			if _, err = m.runner.Run(ctx, "volume", "rm", oldVolume); err != nil {
+				return fmt.Errorf("новый контейнер запущен, но прежний volume модов не удалён: %w", err)
+			}
 		}
 	}
 	return nil

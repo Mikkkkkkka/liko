@@ -1,6 +1,8 @@
 package server
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -10,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"liko/internal/modfiles"
 	"liko/internal/store"
 	_ "modernc.org/sqlite"
 )
@@ -31,7 +34,8 @@ func TestAccountsRolesAndRevisions(t *testing.T) {
 	if err = s.Migrate(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	h := New(t.TempDir(), &API{Store: s})
+	mods := &modfiles.Files{Dir: t.TempDir()}
+	h := New(t.TempDir(), &API{Store: s, Mods: mods})
 	request := func(method, path, body string, cookie *http.Cookie) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
@@ -65,6 +69,40 @@ func TestAccountsRolesAndRevisions(t *testing.T) {
 	w = request("POST", "/api/login", `{"username":"editor","password":"password-12345"}`, nil)
 	check(w, 200)
 	editor := w.Result().Cookies()[0]
+	var archive bytes.Buffer
+	zw := zip.NewWriter(&archive)
+	zf, err := zw.Create("META-INF/mods.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = zf.Write([]byte("mod")); err != nil {
+		t.Fatal(err)
+	}
+	if err = zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	upload := func(cookie *http.Cookie) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", "/api/mod-files?name=example.jar&side=both", bytes.NewReader(archive.Bytes()))
+		req.Header.Set("Content-Type", "application/java-archive")
+		req.AddCookie(cookie)
+		out := httptest.NewRecorder()
+		h.ServeHTTP(out, req)
+		return out
+	}
+	check(upload(player), 403)
+	w = upload(editor)
+	check(w, 201)
+	var uploaded struct {
+		SHA256 string `json:"sha256"`
+	}
+	if err = json.Unmarshal(w.Body.Bytes(), &uploaded); err != nil || len(uploaded.SHA256) != 64 {
+		t.Fatal(w.Body.String())
+	}
+	modProfile := strings.Replace(body, `"id":"friends"`, `"id":"modded"`, 1)
+	modProfile = strings.Replace(modProfile, `"mods":[]`, `"mods":[{"fileName":"example.jar","sha256":"`+uploaded.SHA256+`","side":"both"}]`, 1)
+	missingProfile := strings.Replace(modProfile, uploaded.SHA256, strings.Repeat("0", 64), 1)
+	check(request("POST", "/api/profiles", missingProfile, editor), 400)
+	check(request("POST", "/api/profiles", modProfile, editor), 200)
 	check(request("GET", "/api/users", "", editor), 403)
 	check(request("POST", "/api/profiles", body, editor), 200)
 	check(request("POST", "/api/profiles/friends/worlds", `{"name":"new_world","seed":"123"}`, player), 403)
@@ -89,7 +127,16 @@ func TestAccountsRolesAndRevisions(t *testing.T) {
 	check(request("POST", "/api/logout", "", player), 200)
 	check(request("GET", "/api/profiles", "", player), 401)
 	profiles, err := s.Profiles(context.Background())
-	if err != nil || len(profiles) != 1 || profiles[0].Revision != 2 || profiles[0].Configuration.Name != "New name" {
+	if err != nil || len(profiles) != 2 {
 		t.Fatalf("saved profiles: %+v, %v", profiles, err)
+	}
+	var found bool
+	for _, p := range profiles {
+		if p.ID == "friends" && p.Revision == 2 && p.Configuration.Name == "New name" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("missing updated profile: %+v", profiles)
 	}
 }

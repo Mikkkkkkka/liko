@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"liko/internal/docker"
+	"liko/internal/modfiles"
 	"liko/internal/profile"
 	"liko/internal/store"
 )
@@ -22,11 +23,15 @@ import (
 type API struct {
 	Store         *store.Store
 	Docker        *docker.Manager
+	Mods          *modfiles.Files
 	SecureCookies bool
 	versions      *versionSource
 }
 
 func (a *API) Register(m *http.ServeMux) {
+	if a.Mods != nil {
+		m.HandleFunc("POST /api/mod-files", a.auth("editor", a.uploadMod))
+	}
 	if a.Docker != nil {
 		m.HandleFunc("GET /api/server", a.auth("player", a.serverStatus))
 		m.HandleFunc("GET /api/server/logs", a.auth("admin", a.serverLogs))
@@ -230,6 +235,18 @@ func (a *API) saveProfile(w http.ResponseWriter, r *http.Request, u store.User) 
 	var req saveRequest
 	if !decode(w, r, &req) {
 		return
+	}
+	if len(req.Configuration.Mods) > 0 {
+		if a.Mods == nil {
+			fail(w, 503, "Хранилище модов недоступно")
+			return
+		}
+		for _, mod := range req.Configuration.Mods {
+			if _, err := a.Mods.Verify(mod.SHA256); err != nil {
+				fail(w, 400, "Файл мода отсутствует или повреждён")
+				return
+			}
+		}
 	}
 	id := req.ID
 	if r.Method == http.MethodPut {

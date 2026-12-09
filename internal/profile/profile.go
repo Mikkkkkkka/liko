@@ -12,6 +12,7 @@ var (
 	ErrConflict = errors.New("profile revision has changed")
 	ErrInvalid  = errors.New("invalid profile configuration")
 	safeVersion = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$`)
+	safeModName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._+ -]{0,250}\.[jJ][aA][rR]$`)
 )
 
 // Configuration describes files and settings belonging to one revision.
@@ -35,6 +36,8 @@ type Mod struct {
 	SHA256   string `json:"sha256"`
 	Side     string `json:"side"`
 }
+
+func ValidModFilename(name string) bool { return len(name) <= 255 && safeModName.MatchString(name) }
 
 type Revision struct {
 	Number        int           `json:"number"`
@@ -114,7 +117,7 @@ func (c Configuration) Validate() error {
 	seen := make(map[string]bool)
 	for _, mod := range c.Mods {
 		name := mod.FileName
-		if name == "" || len(name) > 255 || strings.ContainsAny(name, `/\`) || strings.HasPrefix(name, ".") || !strings.HasSuffix(strings.ToLower(name), ".jar") {
+		if !ValidModFilename(name) {
 			return fmt.Errorf("%w: mod filename", ErrInvalid)
 		}
 		if seen[strings.ToLower(name)] {

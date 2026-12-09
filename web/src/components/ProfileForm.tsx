@@ -1,6 +1,8 @@
 import type { Dispatch, SetStateAction, FormEvent } from "react";
 import type { Profile, Configuration, VersionCatalog } from "../types";
 import VersionFields from "./VersionFields";
+import ModsField from "./ModsField";
+import { useState } from "react";
 
 interface ProfileFormProps {
   selected: Profile | null;
@@ -17,6 +19,7 @@ interface ProfileFormProps {
 }
 
 export default function ProfileForm({ selected, save, id, setId, config, setConfig, versions, versionsError, eula, setEula, onCancel }: ProfileFormProps) {
+  const [uploading, setUploading] = useState(false);
   return (
     <section className="panel">
       <h2>{selected ? "Изменить профиль" : "Новый профиль"}</h2>
@@ -36,6 +39,7 @@ export default function ProfileForm({ selected, save, id, setId, config, setConf
           versions={versions}
           versionsError={versionsError}
         />
+        <ModsField config={config} setConfig={setConfig} onUploadingChange={setUploading} />
         {([
           ["name", "Название"],
           ["image", "Docker-образ"],
@@ -136,7 +140,7 @@ export default function ProfileForm({ selected, save, id, setId, config, setConf
           </a>
         </label>
         <div>
-          <button>Сохранить</button>{" "}
+          <button disabled={uploading}>Сохранить</button>{" "}
           <button
             type="button"
             className="secondary"

@@ -39,6 +39,7 @@ export default function ProfilesPage({ user, profiles, canEdit, edit, onCreate }
               <p>
                 {p.configuration.memoryMb} МБ · {p.configuration.image}
               </p>
+              {(p.configuration.mods?.length ?? 0) > 0 && <details><summary>Моды ({p.configuration.mods.length})</summary><ul>{p.configuration.mods.map(mod => <li key={mod.fileName}>{mod.fileName} · {mod.side}</li>)}</ul></details>}
               {canEdit && (
                 <button className="secondary" onClick={() => edit(p)}>
                   Редактировать

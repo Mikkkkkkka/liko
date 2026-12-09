@@ -1,11 +1,14 @@
 package docker
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"errors"
 	"strings"
 	"testing"
 
+	"liko/internal/modfiles"
 	"liko/internal/profile"
 	"liko/internal/store"
 )
@@ -16,6 +19,36 @@ type fakeRunner struct {
 	owned    bool
 	fail     string
 	previous bool
+}
+
+func TestApplyCopiesOnlyServerAndSharedMods(t *testing.T) {
+	var data bytes.Buffer
+	archive := zip.NewWriter(&data)
+	f, err := archive.Create("META-INF/mods.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.Write([]byte("mod")); err != nil {
+		t.Fatal(err)
+	}
+	if err = archive.Close(); err != nil {
+		t.Fatal(err)
+	}
+	files := &modfiles.Files{Dir: t.TempDir()}
+	hash, err := files.Put(bytes.NewReader(data.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := testProfile()
+	p.Configuration.Mods = []profile.Mod{{FileName: "server.jar", SHA256: hash, Side: "server"}, {FileName: "shared.jar", SHA256: hash, Side: "both"}, {FileName: "client.jar", SHA256: hash, Side: "client"}}
+	runner := &fakeRunner{}
+	if err = NewWithMods(runner, files).Apply(context.Background(), p); err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(runner.commands, "\n")
+	if !strings.Contains(joined, "target=/data/mods,volume-nocopy") || !strings.Contains(joined, "/data/mods/server.jar") || !strings.Contains(joined, "/data/mods/shared.jar") || strings.Contains(joined, "/data/mods/client.jar") {
+		t.Fatal(joined)
+	}
 }
 
 func (f *fakeRunner) Run(_ context.Context, args ...string) (string, error) {
