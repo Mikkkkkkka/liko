@@ -28,6 +28,7 @@ export default function ServerPanel({ user, profiles }: ServerPanelProps) {
     [busy, setBusy] = useState(false),
     [logs, setLogs] = useState("");
   const [revisions, setRevisions] = useState<Record<string, number>>({});
+  const [downloading, setDownloading] = useState(false);
   const [worlds, setWorlds] = useState<Record<string, World[]>>({});
   const [selectedWorlds, setSelectedWorlds] = useState<Record<string, string>>(
     {},
@@ -77,6 +78,21 @@ export default function ServerPanel({ user, profiles }: ServerPanelProps) {
       setBusy(false);
     }
   }
+  async function downloadPrism() {
+    setDownloading(true); setError("");
+    try {
+      const response = await fetch("/api/server/prism.zip");
+      if (!response.ok) { const result = await response.json().catch(() => ({})); throw new Error(result.error || "Не удалось скачать сборку"); }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      const header = response.headers.get("Content-Disposition") || "";
+      link.download = header.match(/filename="([^"]+)"/)?.[1] || "liko-prism.zip";
+      document.body.appendChild(link); link.click(); link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) { setError(errorMessage(e)); } finally { setDownloading(false); }
+  }
   return (
     <section className="panel">
       <h2>Сервер</h2>
@@ -91,6 +107,7 @@ export default function ServerPanel({ user, profiles }: ServerPanelProps) {
         </p>
       )}
       {error && <p className="error">{error}</p>}
+      {status?.state === "running" && <p><button type="button" className="secondary" disabled={downloading} onClick={downloadPrism}>{downloading ? "Подготавливаем сборку…" : "Скачать для Prism Launcher"}</button></p>}
       {user.role !== "player" &&
         profiles.map((p) => (
           <form
