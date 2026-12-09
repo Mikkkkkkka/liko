@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"time"
 )
 
 const MaxBytes = 256 << 20
@@ -59,6 +60,10 @@ func (f *Files) Put(r io.Reader) (string, error) {
 	hash := hex.EncodeToString(h.Sum(nil))
 	path, _ := f.Path(hash)
 	if _, err = os.Stat(path); err == nil {
+		// Renew the draft protection when an existing archive is uploaded again.
+		if err = os.Chtimes(path, time.Now(), time.Now()); err != nil {
+			return "", err
+		}
 		return hash, nil
 	} else if !os.IsNotExist(err) {
 		return "", err

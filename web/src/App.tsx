@@ -7,6 +7,7 @@ import ProfilesPage from "./components/ProfilesPage";
 import ProfileForm from "./components/ProfileForm";
 import UsersPage from "./components/UsersPage";
 import AuditPage from "./components/AuditPage";
+import ModCleanup from "./components/ModCleanup";
 
 type Tab = "profiles" | "edit" | "users" | "audit";
 
@@ -186,7 +187,7 @@ export default function App() {
             <ProfileForm selected={selected} save={save} id={id} setId={setId} config={config} setConfig={setConfig} versions={versions} versionsError={versionsError} eula={eula} setEula={setEula} onCancel={() => setTab("profiles")} />
           )}
           {tab === "users" && user.role === "admin" && (
-            <UsersPage users={users} user={user} run={run} refresh={refresh} setUser={setUser} username={username} setUsername={setUsername} password={password} setPassword={setPassword} role={role} setRole={setRole} />
+            <><UsersPage users={users} user={user} run={run} refresh={refresh} setUser={setUser} username={username} setUsername={setUsername} password={password} setPassword={setPassword} role={role} setRole={setRole} /><ModCleanup /></>
           )}
           {tab === "audit" && user.role === "admin" && (
             <AuditPage audit={audit} />

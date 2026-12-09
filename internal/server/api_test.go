@@ -8,9 +8,11 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"liko/internal/modfiles"
 	"liko/internal/store"
@@ -98,11 +100,33 @@ func TestAccountsRolesAndRevisions(t *testing.T) {
 	if err = json.Unmarshal(w.Body.Bytes(), &uploaded); err != nil || len(uploaded.SHA256) != 64 {
 		t.Fatal(w.Body.String())
 	}
+	path, err := mods.Path(uploaded.SHA256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldTime := time.Now().Add(-48 * time.Hour)
+	if err = os.Chtimes(path, oldTime, oldTime); err != nil {
+		t.Fatal(err)
+	}
+	check(request("GET", "/api/mod-files/cleanup", "", editor), 403)
+	w = request("GET", "/api/mod-files/cleanup", "", admin)
+	check(w, 200)
+	if !strings.Contains(w.Body.String(), uploaded.SHA256) {
+		t.Fatalf("preview: %s", w.Body.String())
+	}
 	modProfile := strings.Replace(body, `"id":"friends"`, `"id":"modded"`, 1)
 	modProfile = strings.Replace(modProfile, `"mods":[]`, `"mods":[{"fileName":"example.jar","sha256":"`+uploaded.SHA256+`","side":"both"}]`, 1)
 	missingProfile := strings.Replace(modProfile, uploaded.SHA256, strings.Repeat("0", 64), 1)
 	check(request("POST", "/api/profiles", missingProfile, editor), 400)
 	check(request("POST", "/api/profiles", modProfile, editor), 200)
+	w = request("POST", "/api/mod-files/cleanup", `{"hashes":["`+uploaded.SHA256+`"]}`, admin)
+	check(w, 200)
+	if !strings.Contains(w.Body.String(), `"count":0`) {
+		t.Fatalf("referenced mod was cleaned: %s", w.Body.String())
+	}
+	if _, err = os.Stat(path); err != nil {
+		t.Fatal(err)
+	}
 	check(request("GET", "/api/users", "", editor), 403)
 	check(request("POST", "/api/profiles", body, editor), 200)
 	check(request("POST", "/api/profiles/friends/worlds", `{"name":"new_world","seed":"123"}`, player), 403)

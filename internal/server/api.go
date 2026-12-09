@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 
 	"liko/internal/docker"
 	"liko/internal/modfiles"
@@ -26,11 +27,14 @@ type API struct {
 	Mods          *modfiles.Files
 	SecureCookies bool
 	versions      *versionSource
+	modsMu        sync.Mutex
 }
 
 func (a *API) Register(m *http.ServeMux) {
 	if a.Mods != nil {
 		m.HandleFunc("POST /api/mod-files", a.auth("editor", a.uploadMod))
+		m.HandleFunc("GET /api/mod-files/cleanup", a.auth("admin", a.previewModCleanup))
+		m.HandleFunc("POST /api/mod-files/cleanup", a.auth("admin", a.runModCleanup))
 	}
 	if a.Docker != nil {
 		m.HandleFunc("GET /api/server", a.auth("player", a.serverStatus))
@@ -236,6 +240,9 @@ func (a *API) saveProfile(w http.ResponseWriter, r *http.Request, u store.User) 
 	if !decode(w, r, &req) {
 		return
 	}
+	// The reference check and commit must be atomic with respect to cleanup.
+	a.modsMu.Lock()
+	defer a.modsMu.Unlock()
 	if len(req.Configuration.Mods) > 0 {
 		if a.Mods == nil {
 			fail(w, 503, "Хранилище модов недоступно")
