@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"liko/internal/backup"
 	"liko/internal/modfiles"
 	"liko/internal/store"
 	_ "modernc.org/sqlite"
@@ -37,7 +38,7 @@ func TestAccountsRolesAndRevisions(t *testing.T) {
 		t.Fatal(err)
 	}
 	mods := &modfiles.Files{Dir: t.TempDir()}
-	h := New(t.TempDir(), &API{Store: s, Mods: mods})
+	h := New(t.TempDir(), &API{Store: s, Mods: mods, Backups: &backup.Service{Dir: t.TempDir()}})
 	request := func(method, path, body string, cookie *http.Cookie) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
@@ -71,6 +72,9 @@ func TestAccountsRolesAndRevisions(t *testing.T) {
 	w = request("POST", "/api/login", `{"username":"editor","password":"password-12345"}`, nil)
 	check(w, 200)
 	editor := w.Result().Cookies()[0]
+	check(request("GET", "/api/backups", "", player), 403)
+	check(request("POST", "/api/backups", `{"profileId":"friends"}`, editor), 403)
+	check(request("GET", "/api/backups", "", admin), 200)
 	var archive bytes.Buffer
 	zw := zip.NewWriter(&archive)
 	zf, err := zw.Create("META-INF/mods.toml")

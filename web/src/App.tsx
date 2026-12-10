@@ -8,6 +8,7 @@ import ProfileForm from "./components/ProfileForm";
 import UsersPage from "./components/UsersPage";
 import AuditPage from "./components/AuditPage";
 import ModCleanup from "./components/ModCleanup";
+import BackupsPanel from "./components/BackupsPanel";
 
 type Tab = "profiles" | "edit" | "users" | "audit";
 
@@ -181,7 +182,7 @@ export default function App() {
             )}
           </nav>
           {tab === "profiles" && (
-            <ProfilesPage user={user} profiles={profiles} canEdit={canEdit} edit={edit} onCreate={createProfile} />
+            <><ProfilesPage user={user} profiles={profiles} canEdit={canEdit} edit={edit} onCreate={createProfile} />{user.role === "admin" && <BackupsPanel profiles={profiles} refreshProfiles={refresh} />}</>
           )}
           {tab === "edit" && canEdit && (
             <ProfileForm selected={selected} save={save} id={id} setId={setId} config={config} setConfig={setConfig} versions={versions} versionsError={versionsError} eula={eula} setEula={setEula} onCancel={() => setTab("profiles")} />

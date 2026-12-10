@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 
+	"liko/internal/backup"
 	"liko/internal/docker"
 	"liko/internal/modfiles"
 	"liko/internal/profile"
@@ -25,12 +26,19 @@ type API struct {
 	Store         *store.Store
 	Docker        *docker.Manager
 	Mods          *modfiles.Files
+	Backups       *backup.Service
 	SecureCookies bool
 	versions      *versionSource
 	modsMu        sync.Mutex
 }
 
 func (a *API) Register(m *http.ServeMux) {
+	if a.Backups != nil {
+		m.HandleFunc("GET /api/backups", a.auth("admin", a.listBackups))
+		m.HandleFunc("POST /api/backups", a.auth("admin", a.createBackup))
+		m.HandleFunc("GET /api/backups/{id}", a.auth("admin", a.downloadBackup))
+		m.HandleFunc("POST /api/backups/{id}/restore", a.auth("admin", a.restoreBackup))
+	}
 	if a.Mods != nil {
 		m.HandleFunc("POST /api/mod-files", a.auth("editor", a.uploadMod))
 		m.HandleFunc("GET /api/mod-files/cleanup", a.auth("admin", a.previewModCleanup))
