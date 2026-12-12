@@ -67,6 +67,30 @@ func (s *Store) AuditAction(ctx context.Context, actor int64, action, target str
 	return err
 }
 
+// DeleteProfile removes a specific revision and records the action atomically.
+func (s *Store) DeleteProfile(ctx context.Context, actor int64, id string, expected int) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(ctx, `DELETE FROM profiles WHERE id=? AND current_revision=?`, id, expected)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return ErrConflict
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO audit_log(user_id,action,target,created_at) VALUES(?,?,?,?)`, actor, "profile.delete", id, now()); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 func (s *Store) Profiles(ctx context.Context) ([]Profile, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT p.id, p.current_revision, r.config_json FROM profiles p JOIN profile_revisions r ON r.profile_id=p.id AND r.revision=p.current_revision ORDER BY p.created_at, p.id`)
 	if err != nil {

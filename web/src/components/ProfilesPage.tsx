@@ -7,9 +7,11 @@ interface ProfilesPageProps {
   canEdit: boolean;
   edit: (profile: Profile) => void;
   onCreate: () => void;
+  onDelete: (profile: Profile) => void;
+  deleting: boolean;
 }
 
-export default function ProfilesPage({ user, profiles, canEdit, edit, onCreate }: ProfilesPageProps) {
+export default function ProfilesPage({ user, profiles, canEdit, edit, onCreate, onDelete, deleting }: ProfilesPageProps) {
   return (
     <section>
       <ServerPanel user={user} profiles={profiles} />
@@ -45,6 +47,7 @@ export default function ProfilesPage({ user, profiles, canEdit, edit, onCreate }
                   Редактировать
                 </button>
               )}
+              {user.role === "admin" && <button className="secondary" disabled={deleting} onClick={() => onDelete(p)}>Удалить профиль</button>}
             </article>
           ))}
         </div>

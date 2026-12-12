@@ -75,6 +75,7 @@ func (a *API) Register(m *http.ServeMux) {
 	m.HandleFunc("POST /api/profiles/{id}/worlds", a.auth("editor", a.createWorld))
 	if a.Docker != nil {
 		m.HandleFunc("DELETE /api/profiles/{id}/worlds/{world}", a.auth("admin", a.deleteWorld))
+		m.HandleFunc("DELETE /api/profiles/{id}", a.auth("admin", a.deleteProfile))
 	}
 	m.HandleFunc("POST /api/profiles", a.auth("editor", a.saveProfile))
 	m.HandleFunc("PUT /api/profiles/{id}", a.auth("editor", a.saveProfile))

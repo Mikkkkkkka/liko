@@ -20,6 +20,9 @@ func (a *API) downloadPrism(w http.ResponseWriter, r *http.Request, u store.User
 		fail(w, 409, "Сервер не запущен")
 		return
 	}
+	// Hold references while building the archive against profile deletion and cleanup.
+	a.modsMu.Lock()
+	defer a.modsMu.Unlock()
 	revision, err := strconv.Atoi(status.Revision)
 	if err != nil || revision < 1 {
 		fail(w, 409, "Неизвестна редакция работающего сервера")

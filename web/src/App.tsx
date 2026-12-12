@@ -44,6 +44,7 @@ export default function App() {
     [tab, setTab] = useState<Tab>("profiles");
   const [versions, setVersions] = useState<VersionCatalog | null>(null),
     [versionsError, setVersionsError] = useState("");
+  const [deleting, setDeleting] = useState(false);
   const canEdit = !!user && user.role !== "player";
   useEffect(() => {
     if (canEdit)
@@ -110,6 +111,31 @@ export default function App() {
     setConfig({ ...empty });
     setEula(false);
     setTab("edit");
+  }
+  async function deleteProfile(p: Profile) {
+    setDeleting(true);
+    setError("");
+    try {
+      const status = await api<{ state: string; profileId?: string }>("/server");
+      if (status.profileId === p.id && status.state === "running") {
+        window.alert(`Профиль «${p.configuration.name}» запущен. Останови сервер перед удалением.`);
+        return;
+      }
+      const confirmation = window.prompt(`Удалить профиль «${p.configuration.name}» и все его миры? Резервные копии сохранятся.\n\nДля подтверждения введи ID: ${p.id}`);
+      if (confirmation === null) return;
+      if (confirmation !== p.id) {
+        setError("ID профиля не совпадает. Удаление отменено.");
+        return;
+      }
+      await api(`/profiles/${encodeURIComponent(p.id)}`, { method: "DELETE", body: JSON.stringify({ id: p.id, revision: p.revision }) });
+      await refresh();
+    } catch (e) {
+      const message = errorMessage(e);
+      if (message.includes("профиль запущен")) window.alert(message);
+      else setError(message);
+    } finally {
+      setDeleting(false);
+    }
   }
   function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -182,7 +208,7 @@ export default function App() {
             )}
           </nav>
           {tab === "profiles" && (
-            <><ProfilesPage user={user} profiles={profiles} canEdit={canEdit} edit={edit} onCreate={createProfile} />{user.role === "admin" && <BackupsPanel profiles={profiles} refreshProfiles={refresh} />}</>
+            <><ProfilesPage user={user} profiles={profiles} canEdit={canEdit} edit={edit} onCreate={createProfile} onDelete={deleteProfile} deleting={deleting} />{user.role === "admin" && <BackupsPanel profiles={profiles} refreshProfiles={refresh} />}</>
           )}
           {tab === "edit" && canEdit && (
             <ProfileForm selected={selected} save={save} id={id} setId={setId} config={config} setConfig={setConfig} versions={versions} versionsError={versionsError} eula={eula} setEula={setEula} onCancel={() => setTab("profiles")} />
