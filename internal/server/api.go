@@ -30,13 +30,16 @@ type API struct {
 	SecureCookies bool
 	versions      *versionSource
 	modsMu        sync.Mutex
+	backupsMu     sync.RWMutex
 }
 
 func (a *API) Register(m *http.ServeMux) {
 	if a.Backups != nil {
 		m.HandleFunc("GET /api/backups", a.auth("admin", a.listBackups))
 		m.HandleFunc("POST /api/backups", a.auth("admin", a.createBackup))
+		m.HandleFunc("POST /api/backups/upload", a.auth("admin", a.uploadBackup))
 		m.HandleFunc("GET /api/backups/{id}", a.auth("admin", a.downloadBackup))
+		m.HandleFunc("DELETE /api/backups/{id}", a.auth("admin", a.deleteBackup))
 		m.HandleFunc("POST /api/backups/{id}/restore", a.auth("admin", a.restoreBackup))
 	}
 	if a.Mods != nil {

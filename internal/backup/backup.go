@@ -47,6 +47,28 @@ func (s *Service) Path(id string) (string, error) {
 	}
 	return filepath.Join(s.Dir, id+".zip"), nil
 }
+
+// Delete removes one archive without following symbolic links.
+func (s *Service) Delete(id string) error {
+	path, err := s.Path(id)
+	if err != nil {
+		return store.ErrNotFound
+	}
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return store.ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return errors.New("копия не является обычным файлом")
+	}
+	if err = os.Remove(path); errors.Is(err, os.ErrNotExist) {
+		return store.ErrNotFound
+	}
+	return err
+}
 func (s *Service) Create(ctx context.Context, id string) (Entry, error) {
 	profiles, err := s.Store.Profiles(ctx)
 	if err != nil {

@@ -16,6 +16,7 @@ import (
 
 	"liko/internal/backup"
 	"liko/internal/modfiles"
+	"liko/internal/profile"
 	"liko/internal/store"
 	_ "modernc.org/sqlite"
 )
@@ -74,7 +75,53 @@ func TestAccountsRolesAndRevisions(t *testing.T) {
 	editor := w.Result().Cookies()[0]
 	check(request("GET", "/api/backups", "", player), 403)
 	check(request("POST", "/api/backups", `{"profileId":"friends"}`, editor), 403)
+	check(request("POST", "/api/backups/upload", "", editor), 403)
+	check(request("POST", "/api/backups/upload", "", player), 403)
 	check(request("GET", "/api/backups", "", admin), 200)
+	var backupArchive bytes.Buffer
+	backupWriter := zip.NewWriter(&backupArchive)
+	manifestFile, err := backupWriter.Create("manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	backupConfig := profile.Configuration{Name: "Example", MinecraftVersion: "1.21.1", Loader: "neoforge", LoaderVersion: "21.1.1", Image: "itzg/minecraft-server:java21", MemoryMB: 4096}
+	manifest := backup.Manifest{Version: 1, CreatedAt: time.Now(), Profile: store.ProfileSnapshot{ID: "example", CurrentRevision: 1, Revisions: []profile.Configuration{backupConfig}}}
+	if err = json.NewEncoder(manifestFile).Encode(manifest); err != nil {
+		t.Fatal(err)
+	}
+	if err = backupWriter.Close(); err != nil {
+		t.Fatal(err)
+	}
+	backupReq := httptest.NewRequest("POST", "/api/backups/upload", bytes.NewReader(backupArchive.Bytes()))
+	backupReq.Header.Set("Content-Type", "application/zip")
+	backupReq.AddCookie(admin)
+	backupRes := httptest.NewRecorder()
+	h.ServeHTTP(backupRes, backupReq)
+	check(backupRes, 201)
+	var uploadedBackup backup.Entry
+	if err = json.Unmarshal(backupRes.Body.Bytes(), &uploadedBackup); err != nil || uploadedBackup.ID == "" {
+		t.Fatal(backupRes.Body.String())
+	}
+	backupURL := "/api/backups/" + uploadedBackup.ID
+	deleteBody := `{"id":"` + uploadedBackup.ID + `"}`
+	check(request("DELETE", backupURL, deleteBody, nil), 401)
+	check(request("DELETE", backupURL, deleteBody, player), 403)
+	check(request("DELETE", backupURL, deleteBody, editor), 403)
+	check(request("DELETE", backupURL, `{"id":"different"}`, admin), 400)
+	check(request("GET", backupURL, "", admin), 200)
+	w = request("GET", "/api/backups", "", admin)
+	check(w, 200)
+	if !strings.Contains(w.Body.String(), `"profileId":"example"`) {
+		t.Fatalf("uploaded backup missing: %s", w.Body.String())
+	}
+	check(request("DELETE", backupURL, deleteBody, admin), 200)
+	check(request("GET", backupURL, "", admin), 404)
+	check(request("DELETE", backupURL, deleteBody, admin), 404)
+	w = request("GET", "/api/backups", "", admin)
+	check(w, 200)
+	if strings.Contains(w.Body.String(), uploadedBackup.ID) {
+		t.Fatalf("deleted backup remains listed: %s", w.Body.String())
+	}
 	var archive bytes.Buffer
 	zw := zip.NewWriter(&archive)
 	zf, err := zw.Create("META-INF/mods.toml")

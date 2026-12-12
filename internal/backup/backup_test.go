@@ -107,8 +107,28 @@ func TestBackupAndRestoreToNewProfile(t *testing.T) {
 	if err != nil || len(list) != 1 || list[0].ID != entry.ID {
 		t.Fatalf("list %+v %v", list, err)
 	}
+	sourcePath, err := service.Path(entry.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err := os.Open(sourcePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	imported, err := service.Upload(ctx, source)
+	source.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if imported.ID == entry.ID || imported.ProfileID != "example" {
+		t.Fatalf("unexpected imported backup: %+v", imported)
+	}
+	list, err = service.List()
+	if err != nil || len(list) != 2 {
+		t.Fatalf("import list: %+v %v", list, err)
+	}
 	r.sourceExists = false
-	if err = service.Restore(ctx, entry.ID, "restored", user.ID); err != nil {
+	if err = service.Restore(ctx, imported.ID, "restored", user.ID); err != nil {
 		t.Fatal(err)
 	}
 	if string(r.restored) != "world-data" {
@@ -120,6 +140,35 @@ func TestBackupAndRestoreToNewProfile(t *testing.T) {
 	}
 	if err = service.Restore(ctx, entry.ID, "example", user.ID); !errors.Is(err, store.ErrConflict) {
 		t.Fatalf("expected conflict: %v", err)
+	}
+}
+
+func TestUploadRejectsDamagedAndUnsafeArchives(t *testing.T) {
+	dir := t.TempDir()
+	s := &Service{Dir: dir}
+	var buf bytes.Buffer
+	z := zip.NewWriter(&buf)
+	entry, err := z.Create("../outside")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = entry.Write([]byte("bad")); err != nil {
+		t.Fatal(err)
+	}
+	if err = z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, data := range [][]byte{buf.Bytes(), []byte("not a zip")} {
+		if _, err = s.Upload(context.Background(), bytes.NewReader(data)); err == nil {
+			t.Fatal("invalid backup accepted")
+		}
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("invalid uploads retained: %v", entries)
 	}
 }
 func TestRestoreRejectsPathTraversal(t *testing.T) {
@@ -146,5 +195,42 @@ func TestRestoreRejectsPathTraversal(t *testing.T) {
 	s := &Service{Dir: dir, Mods: &modfiles.Files{Dir: filepath.Join(dir, "mods")}}
 	if err = s.Restore(context.Background(), id, "new", 1); err == nil {
 		t.Fatal("unsafe path accepted")
+	}
+}
+
+func TestDeleteOnlySelectedBackup(t *testing.T) {
+	dir := t.TempDir()
+	s := &Service{Dir: dir}
+	first := strings.Repeat("a", 32)
+	other := strings.Repeat("b", 32)
+	for _, id := range []string{first, other} {
+		path, err := s.Path(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(path, []byte(id), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Delete("../outside"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("invalid ID: %v", err)
+	}
+	if err := s.Delete(first); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, other+".zip")); err != nil {
+		t.Fatalf("other backup affected: %v", err)
+	}
+	if err := s.Delete(first); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("repeated delete: %v", err)
+	}
+	linkID := strings.Repeat("c", 32)
+	if err := os.Symlink(filepath.Join(dir, other+".zip"), filepath.Join(dir, linkID+".zip")); err == nil {
+		if err = s.Delete(linkID); err == nil {
+			t.Fatal("symlink accepted")
+		}
+		if _, err = os.Stat(filepath.Join(dir, other+".zip")); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
