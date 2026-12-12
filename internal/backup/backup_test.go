@@ -197,3 +197,40 @@ func TestRestoreRejectsPathTraversal(t *testing.T) {
 		t.Fatal("unsafe path accepted")
 	}
 }
+
+func TestDeleteOnlySelectedBackup(t *testing.T) {
+	dir := t.TempDir()
+	s := &Service{Dir: dir}
+	first := strings.Repeat("a", 32)
+	other := strings.Repeat("b", 32)
+	for _, id := range []string{first, other} {
+		path, err := s.Path(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(path, []byte(id), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Delete("../outside"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("invalid ID: %v", err)
+	}
+	if err := s.Delete(first); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, other+".zip")); err != nil {
+		t.Fatalf("other backup affected: %v", err)
+	}
+	if err := s.Delete(first); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("repeated delete: %v", err)
+	}
+	linkID := strings.Repeat("c", 32)
+	if err := os.Symlink(filepath.Join(dir, other+".zip"), filepath.Join(dir, linkID+".zip")); err == nil {
+		if err = s.Delete(linkID); err == nil {
+			t.Fatal("symlink accepted")
+		}
+		if _, err = os.Stat(filepath.Join(dir, other+".zip")); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

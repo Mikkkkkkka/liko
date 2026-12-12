@@ -98,10 +98,29 @@ func TestAccountsRolesAndRevisions(t *testing.T) {
 	backupRes := httptest.NewRecorder()
 	h.ServeHTTP(backupRes, backupReq)
 	check(backupRes, 201)
+	var uploadedBackup backup.Entry
+	if err = json.Unmarshal(backupRes.Body.Bytes(), &uploadedBackup); err != nil || uploadedBackup.ID == "" {
+		t.Fatal(backupRes.Body.String())
+	}
+	backupURL := "/api/backups/" + uploadedBackup.ID
+	deleteBody := `{"id":"` + uploadedBackup.ID + `"}`
+	check(request("DELETE", backupURL, deleteBody, nil), 401)
+	check(request("DELETE", backupURL, deleteBody, player), 403)
+	check(request("DELETE", backupURL, deleteBody, editor), 403)
+	check(request("DELETE", backupURL, `{"id":"different"}`, admin), 400)
+	check(request("GET", backupURL, "", admin), 200)
 	w = request("GET", "/api/backups", "", admin)
 	check(w, 200)
 	if !strings.Contains(w.Body.String(), `"profileId":"example"`) {
 		t.Fatalf("uploaded backup missing: %s", w.Body.String())
+	}
+	check(request("DELETE", backupURL, deleteBody, admin), 200)
+	check(request("GET", backupURL, "", admin), 404)
+	check(request("DELETE", backupURL, deleteBody, admin), 404)
+	w = request("GET", "/api/backups", "", admin)
+	check(w, 200)
+	if strings.Contains(w.Body.String(), uploadedBackup.ID) {
+		t.Fatalf("deleted backup remains listed: %s", w.Body.String())
 	}
 	var archive bytes.Buffer
 	zw := zip.NewWriter(&archive)

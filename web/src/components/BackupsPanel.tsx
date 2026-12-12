@@ -89,6 +89,20 @@ export default function BackupsPanel({ profiles, refreshProfiles }: Props) {
       setBusy(false);
     }
   }
+  async function remove(b: Backup) {
+    if (!window.confirm(`Удалить резервную копию профиля «${b.profileId}» от ${new Date(b.createdAt).toLocaleString()}? Это действие нельзя отменить.`)) return;
+    setBusy(true);
+    setMessage("");
+    try {
+      await api(`/backups/${encodeURIComponent(b.id)}`, { method: "DELETE", body: JSON.stringify({ id: b.id }) });
+      await refresh();
+      setMessage("Резервная копия удалена.");
+    } catch (e) {
+      setMessage(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <section className="panel">
       <h2>Резервные копии</h2>
@@ -145,6 +159,9 @@ export default function BackupsPanel({ profiles, refreshProfiles }: Props) {
               onClick={() => restore(b)}
             >
               Восстановить
+            </button>
+            <button type="button" className="secondary" disabled={busy} onClick={() => remove(b)}>
+              Удалить
             </button>
           </div>
         ))
