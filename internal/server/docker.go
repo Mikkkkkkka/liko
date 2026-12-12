@@ -3,6 +3,7 @@ package server
 import (
 	"errors"
 	"net/http"
+	"reflect"
 
 	"liko/internal/docker"
 	"liko/internal/store"
@@ -77,6 +78,10 @@ func (a *API) serverApply(w http.ResponseWriter, r *http.Request, u store.User) 
 		return
 	}
 	check := func() error {
+		current, err := a.Store.Revision(ctx, req.ID, req.Revision)
+		if err != nil || !reflect.DeepEqual(current, p) {
+			return errors.New("профиль или редакция больше не существуют")
+		}
 		worlds, err := a.Store.Worlds(ctx, req.ID)
 		if err != nil {
 			return err
@@ -90,6 +95,52 @@ func (a *API) serverApply(w http.ResponseWriter, r *http.Request, u store.User) 
 	}
 	if err = a.Docker.ApplyWorldChecked(ctx, p, *selected, check); err != nil {
 		fail(w, 502, err.Error())
+		return
+	}
+	write(w, 200, map[string]bool{"ok": true})
+}
+
+func (a *API) deleteProfile(w http.ResponseWriter, r *http.Request, u store.User) {
+	var req struct {
+		ID       string `json:"id"`
+		Revision int    `json:"revision"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	id := r.PathValue("id")
+	if req.ID != id || req.Revision < 1 {
+		fail(w, 400, "Подтверждение или редакция профиля неверны")
+		return
+	}
+	ctx, cancel := docker.TimeoutContext()
+	defer cancel()
+	a.modsMu.Lock()
+	defer a.modsMu.Unlock()
+	check := func() error {
+		profiles, err := a.Store.Profiles(ctx)
+		if err != nil {
+			return err
+		}
+		for _, p := range profiles {
+			if p.ID == id {
+				if p.Revision != req.Revision {
+					return store.ErrConflict
+				}
+				return nil
+			}
+		}
+		return store.ErrNotFound
+	}
+	if err := a.Docker.DeleteProfile(ctx, id, check, func() error { return a.Store.DeleteProfile(ctx, u.ID, id, req.Revision) }); err != nil {
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			fail(w, 404, "Профиль не найден")
+		case errors.Is(err, store.ErrConflict):
+			fail(w, 409, "Профиль изменён; обнови страницу")
+		default:
+			fail(w, 409, err.Error())
+		}
 		return
 	}
 	write(w, 200, map[string]bool{"ok": true})
