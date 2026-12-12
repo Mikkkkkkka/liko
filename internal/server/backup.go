@@ -2,12 +2,33 @@ package server
 
 import (
 	"fmt"
+	"mime"
 	"net/http"
 	"os"
 
+	"liko/internal/backup"
 	"liko/internal/docker"
 	"liko/internal/store"
 )
+
+func (a *API) uploadBackup(w http.ResponseWriter, r *http.Request, u store.User) {
+	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || media != "application/zip" {
+		fail(w, 415, "Ожидается ZIP-архив резервной копии Liko")
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, backup.MaxArchiveBytes+1)
+	entry, err := a.Backups.Upload(r.Context(), r.Body)
+	if err != nil {
+		fail(w, 400, "Не удалось загрузить копию: "+err.Error())
+		return
+	}
+	if err = a.Store.AuditAction(r.Context(), u.ID, "backup.upload", entry.ProfileID+"/"+entry.ID); err != nil {
+		fail(w, 500, "Копия загружена, но не удалось записать событие в журнал")
+		return
+	}
+	write(w, 201, entry)
+}
 
 func (a *API) listBackups(w http.ResponseWriter, r *http.Request, u store.User) {
 	list, err := a.Backups.List()

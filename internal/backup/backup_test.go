@@ -107,8 +107,28 @@ func TestBackupAndRestoreToNewProfile(t *testing.T) {
 	if err != nil || len(list) != 1 || list[0].ID != entry.ID {
 		t.Fatalf("list %+v %v", list, err)
 	}
+	sourcePath, err := service.Path(entry.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err := os.Open(sourcePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	imported, err := service.Upload(ctx, source)
+	source.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if imported.ID == entry.ID || imported.ProfileID != "example" {
+		t.Fatalf("unexpected imported backup: %+v", imported)
+	}
+	list, err = service.List()
+	if err != nil || len(list) != 2 {
+		t.Fatalf("import list: %+v %v", list, err)
+	}
 	r.sourceExists = false
-	if err = service.Restore(ctx, entry.ID, "restored", user.ID); err != nil {
+	if err = service.Restore(ctx, imported.ID, "restored", user.ID); err != nil {
 		t.Fatal(err)
 	}
 	if string(r.restored) != "world-data" {
@@ -120,6 +140,35 @@ func TestBackupAndRestoreToNewProfile(t *testing.T) {
 	}
 	if err = service.Restore(ctx, entry.ID, "example", user.ID); !errors.Is(err, store.ErrConflict) {
 		t.Fatalf("expected conflict: %v", err)
+	}
+}
+
+func TestUploadRejectsDamagedAndUnsafeArchives(t *testing.T) {
+	dir := t.TempDir()
+	s := &Service{Dir: dir}
+	var buf bytes.Buffer
+	z := zip.NewWriter(&buf)
+	entry, err := z.Create("../outside")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = entry.Write([]byte("bad")); err != nil {
+		t.Fatal(err)
+	}
+	if err = z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, data := range [][]byte{buf.Bytes(), []byte("not a zip")} {
+		if _, err = s.Upload(context.Background(), bytes.NewReader(data)); err == nil {
+			t.Fatal("invalid backup accepted")
+		}
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("invalid uploads retained: %v", entries)
 	}
 }
 func TestRestoreRejectsPathTraversal(t *testing.T) {
