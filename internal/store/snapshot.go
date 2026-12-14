@@ -89,6 +89,15 @@ func (s *Store) SnapshotProfile(ctx context.Context, id string) (ProfileSnapshot
 }
 
 func (s *Store) RestoreProfile(ctx context.Context, actor int64, id string, snap ProfileSnapshot) error {
+	return s.restoreProfile(ctx, actor, id, snap, "backup.restore")
+}
+
+// ImportProfile creates a profile and its worlds as one database transaction.
+func (s *Store) ImportProfile(ctx context.Context, actor int64, id string, snap ProfileSnapshot) error {
+	return s.restoreProfile(ctx, actor, id, snap, "prism.import")
+}
+
+func (s *Store) restoreProfile(ctx context.Context, actor int64, id string, snap ProfileSnapshot, action string) error {
 	if snap.CurrentRevision < 1 || snap.CurrentRevision != len(snap.Revisions) {
 		return errors.New("неверный список редакций")
 	}
@@ -135,7 +144,7 @@ func (s *Store) RestoreProfile(ctx context.Context, actor int64, id string, snap
 			return err
 		}
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO audit_log(user_id,action,target,created_at) VALUES(?,?,?,?)`, actor, "backup.restore", id, stamp); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT INTO audit_log(user_id,action,target,created_at) VALUES(?,?,?,?)`, actor, action, id, stamp); err != nil {
 		return err
 	}
 	return tx.Commit()

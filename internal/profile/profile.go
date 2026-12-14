@@ -6,13 +6,14 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 var (
 	ErrConflict = errors.New("profile revision has changed")
 	ErrInvalid  = errors.New("invalid profile configuration")
 	safeVersion = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$`)
-	safeModName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._+ -]{0,250}\.[jJ][aA][rR]$`)
 )
 
 // Configuration describes files and settings belonging to one revision.
@@ -37,7 +38,28 @@ type Mod struct {
 	Side     string `json:"side"`
 }
 
-func ValidModFilename(name string) bool { return len(name) <= 255 && safeModName.MatchString(name) }
+// ValidModFilename accepts portable single-component JAR names, including the
+// punctuation and Unicode commonly used by mod authors.
+func ValidModFilename(name string) bool {
+	if len(name) > 255 || len(name) <= len(".jar") || !utf8.ValidString(name) ||
+		strings.HasPrefix(name, ".") || strings.ContainsAny(name, `/\:*?"<>|`) ||
+		!strings.EqualFold(name[len(name)-4:], ".jar") {
+		return false
+	}
+	for _, r := range name {
+		if unicode.IsControl(r) {
+			return false
+		}
+	}
+	// Device names are reserved even when followed by an extension on Windows.
+	base := strings.TrimRight(strings.SplitN(name, ".", 2)[0], " ")
+	base = strings.ToUpper(base)
+	if base == "CON" || base == "PRN" || base == "AUX" || base == "NUL" ||
+		(len(base) == 4 && (strings.HasPrefix(base, "COM") || strings.HasPrefix(base, "LPT")) && base[3] >= '1' && base[3] <= '9') {
+		return false
+	}
+	return true
+}
 
 type Revision struct {
 	Number        int           `json:"number"`

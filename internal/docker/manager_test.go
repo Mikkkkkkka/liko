@@ -40,13 +40,29 @@ func TestApplyCopiesOnlyServerAndSharedMods(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := testProfile()
-	p.Configuration.Mods = []profile.Mod{{FileName: "server.jar", SHA256: hash, Side: "server"}, {FileName: "shared.jar", SHA256: hash, Side: "both"}, {FileName: "client.jar", SHA256: hash, Side: "client"}}
+	sharedName := "CameraOverhaul-v2.0.6-neoforge+mc[1.21.0-1.21.1].jar"
+	p.Configuration.Mods = []profile.Mod{{FileName: "server.jar", SHA256: hash, Side: "server"}, {FileName: sharedName, SHA256: hash, Side: "both"}, {FileName: "client.jar", SHA256: hash, Side: "client"}}
 	runner := &fakeRunner{}
 	if err = NewWithMods(runner, files).Apply(context.Background(), p); err != nil {
 		t.Fatal(err)
 	}
 	joined := strings.Join(runner.commands, "\n")
-	if !strings.Contains(joined, "target=/data/mods,volume-nocopy") || !strings.Contains(joined, "/data/mods/server.jar") || !strings.Contains(joined, "/data/mods/shared.jar") || strings.Contains(joined, "/data/mods/client.jar") {
+	if !strings.Contains(joined, "target=/data/mods,volume-nocopy") || !strings.Contains(joined, "/data/mods/server.jar") || !strings.Contains(joined, "/data/mods/"+sharedName) || strings.Contains(joined, "/data/mods/client.jar") {
+		t.Fatal(joined)
+	}
+	if !strings.Contains(joined, "--entrypoint /bin/chown itzg/minecraft-server:java21 -R 1000:1000 /mods") {
+		t.Fatal("missing permission setup:", joined)
+	}
+}
+
+func TestApplyRestoresPreviousContainerIfModPermissionsFail(t *testing.T) {
+	runner := &fakeRunner{exists: true, owned: true, fail: "run"}
+	m := NewWithMods(runner, &modfiles.Files{Dir: t.TempDir()})
+	if err := m.Apply(context.Background(), testProfile()); err == nil {
+		t.Fatal("expected permission setup failure")
+	}
+	joined := strings.Join(runner.commands, "\n")
+	if !strings.Contains(joined, "rm liko-minecraft\n") || !strings.Contains(joined, "volume rm liko-mods-") || !strings.Contains(joined, "rename liko-minecraft-previous liko-minecraft") || strings.Contains(joined, "start liko-minecraft") {
 		t.Fatal(joined)
 	}
 }

@@ -53,6 +53,10 @@ func (a *API) Register(m *http.ServeMux) {
 		m.HandleFunc("GET /api/server/logs", a.auth("admin", a.serverLogs))
 		m.HandleFunc("POST /api/server/stop", a.auth("admin", a.serverStop))
 		m.HandleFunc("POST /api/server/apply", a.auth("admin", a.serverApply))
+		if a.Mods != nil {
+			m.HandleFunc("POST /api/prism/preview", a.auth("admin", a.previewPrismImport))
+			m.HandleFunc("POST /api/prism/import", a.auth("admin", a.importPrism))
+		}
 	}
 	if a.versions == nil {
 		a.versions = newVersionSource()

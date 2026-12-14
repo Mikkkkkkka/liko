@@ -38,7 +38,7 @@ func TestRevisionsAreIndependentAndRejectStaleUpdates(t *testing.T) {
 }
 
 func TestRejectInvalidMods(t *testing.T) {
-	for _, filename := range []string{"../evil.jar", `..\evil.jar`, ".hidden.jar", "file.zip"} {
+	for _, filename := range []string{"../evil.jar", `..\evil.jar`, ".hidden.jar", "file.zip", "bad:name.jar", "bad*.jar", "bad\nname.jar", "CON.jar", "com1.extra.jar", "lpt9.jar", "\xff.jar"} {
 		c := config()
 		c.Mods[0].FileName = filename
 		if _, err := New("test", c); !errors.Is(err, ErrInvalid) {
@@ -49,5 +49,18 @@ func TestRejectInvalidMods(t *testing.T) {
 	c.Mods = append(c.Mods, c.Mods[0])
 	if _, err := New("test", c); !errors.Is(err, ErrInvalid) {
 		t.Error("duplicate accepted")
+	}
+}
+
+func TestValidModFilenames(t *testing.T) {
+	for _, name := range []string{
+		"CameraOverhaul-v2.0.6-neoforge+mc[1.21.0-1.21.1].jar",
+		"mod (1.21.1) [NeoForge].jar", "мод.jar", "!example@1.2~test.jar", "UPPER.JAR",
+	} {
+		c := config()
+		c.Mods[0].FileName = name
+		if _, err := New("test", c); err != nil {
+			t.Errorf("valid filename %q rejected: %v", name, err)
+		}
 	}
 }

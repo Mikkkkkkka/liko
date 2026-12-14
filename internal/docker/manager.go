@@ -261,6 +261,22 @@ func (m *Manager) ApplyWorldChecked(ctx context.Context, p store.Profile, world 
 			return fmt.Errorf("не удалось подготовить мод %s: %w", name, err)
 		}
 	}
+	if modVolume != "" {
+		// The image runs Minecraft as uid/gid 1000 by default. A fresh named
+		// volume is root-owned, so mods such as Connector cannot create caches.
+		if err = m.prepareModsVolume(ctx, modVolume, c.Image); err != nil {
+			if _, removeErr := m.runner.Run(ctx, "rm", containerName); removeErr != nil {
+				return errors.Join(err, fmt.Errorf("не удалось удалить незапущенный контейнер: %w", removeErr))
+			}
+			cleanupModVolume()
+			if old != nil {
+				if _, restoreErr := m.runner.Run(ctx, "rename", containerName+"-previous", containerName); restoreErr != nil {
+					return errors.Join(err, fmt.Errorf("не удалось вернуть прежний контейнер: %w", restoreErr))
+				}
+			}
+			return fmt.Errorf("не удалось настроить права каталога модов: %w", err)
+		}
+	}
 	if _, err = m.runner.Run(ctx, "start", containerName); err != nil {
 		if _, removeErr := m.runner.Run(ctx, "rm", containerName); removeErr != nil {
 			return errors.Join(err, fmt.Errorf("не удалось удалить незапущенный контейнер: %w", removeErr))
@@ -285,6 +301,11 @@ func (m *Manager) ApplyWorldChecked(ctx context.Context, p store.Profile, world 
 		}
 	}
 	return nil
+}
+
+func (m *Manager) prepareModsVolume(ctx context.Context, volume, image string) error {
+	_, err := m.runner.Run(ctx, "run", "--rm", "--network", "none", "--mount", "type=volume,source="+volume+",target=/mods", "--entrypoint", "/bin/chown", image, "-R", "1000:1000", "/mods")
+	return err
 }
 
 func profileVolume(id string) string {
