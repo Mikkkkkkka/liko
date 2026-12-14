@@ -1,6 +1,13 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import type { User, Profile, Configuration, VersionCatalog, AuditEntry, Role } from "./types";
+import type {
+  User,
+  Profile,
+  Configuration,
+  VersionCatalog,
+  AuditEntry,
+  Role,
+} from "./types";
 import { api, errorMessage } from "./api";
 import LoginPanel from "./components/LoginPanel";
 import ProfilesPage from "./components/ProfilesPage";
@@ -9,6 +16,7 @@ import UsersPage from "./components/UsersPage";
 import AuditPage from "./components/AuditPage";
 import ModCleanup from "./components/ModCleanup";
 import BackupsPanel from "./components/BackupsPanel";
+import PrismImport from "./components/PrismImport";
 
 type Tab = "profiles" | "edit" | "users" | "audit";
 
@@ -60,7 +68,10 @@ export default function App() {
     }
   }
   useEffect(() => {
-    Promise.all([api<{ required: boolean }>("/setup"), api<User>("/me").catch(() => null)])
+    Promise.all([
+      api<{ required: boolean }>("/setup"),
+      api<User>("/me").catch(() => null),
+    ])
       .then(([s, u]) => {
         setSetup(s.required);
         setUser(u);
@@ -116,18 +127,27 @@ export default function App() {
     setDeleting(true);
     setError("");
     try {
-      const status = await api<{ state: string; profileId?: string }>("/server");
+      const status = await api<{ state: string; profileId?: string }>(
+        "/server",
+      );
       if (status.profileId === p.id && status.state === "running") {
-        window.alert(`Профиль «${p.configuration.name}» запущен. Останови сервер перед удалением.`);
+        window.alert(
+          `Профиль «${p.configuration.name}» запущен. Останови сервер перед удалением.`,
+        );
         return;
       }
-      const confirmation = window.prompt(`Удалить профиль «${p.configuration.name}» и все его миры? Резервные копии сохранятся.\n\nДля подтверждения введи ID: ${p.id}`);
+      const confirmation = window.prompt(
+        `Удалить профиль «${p.configuration.name}» и все его миры? Резервные копии сохранятся.\n\nДля подтверждения введи ID: ${p.id}`,
+      );
       if (confirmation === null) return;
       if (confirmation !== p.id) {
         setError("ID профиля не совпадает. Удаление отменено.");
         return;
       }
-      await api(`/profiles/${encodeURIComponent(p.id)}`, { method: "DELETE", body: JSON.stringify({ id: p.id, revision: p.revision }) });
+      await api(`/profiles/${encodeURIComponent(p.id)}`, {
+        method: "DELETE",
+        body: JSON.stringify({ id: p.id, revision: p.revision }),
+      });
       await refresh();
     } catch (e) {
       const message = errorMessage(e);
@@ -189,7 +209,14 @@ export default function App() {
       {loading ? (
         <p>Загрузка…</p>
       ) : !user ? (
-        <LoginPanel setup={setup} auth={auth} username={username} setUsername={setUsername} password={password} setPassword={setPassword} />
+        <LoginPanel
+          setup={setup}
+          auth={auth}
+          username={username}
+          setUsername={setUsername}
+          password={password}
+          setPassword={setPassword}
+        />
       ) : (
         <>
           <nav>
@@ -208,13 +235,56 @@ export default function App() {
             )}
           </nav>
           {tab === "profiles" && (
-            <><ProfilesPage user={user} profiles={profiles} canEdit={canEdit} edit={edit} onCreate={createProfile} onDelete={deleteProfile} deleting={deleting} />{user.role === "admin" && <BackupsPanel profiles={profiles} refreshProfiles={refresh} />}</>
+            <>
+              <ProfilesPage
+                user={user}
+                profiles={profiles}
+                canEdit={canEdit}
+                edit={edit}
+                onCreate={createProfile}
+                onDelete={deleteProfile}
+                deleting={deleting}
+              />
+              {user.role === "admin" && (
+                <>
+                  <PrismImport refreshProfiles={refresh} />
+                  <BackupsPanel profiles={profiles} refreshProfiles={refresh} />
+                </>
+              )}
+            </>
           )}
           {tab === "edit" && canEdit && (
-            <ProfileForm selected={selected} save={save} id={id} setId={setId} config={config} setConfig={setConfig} versions={versions} versionsError={versionsError} eula={eula} setEula={setEula} onCancel={() => setTab("profiles")} />
+            <ProfileForm
+              selected={selected}
+              save={save}
+              id={id}
+              setId={setId}
+              config={config}
+              setConfig={setConfig}
+              versions={versions}
+              versionsError={versionsError}
+              eula={eula}
+              setEula={setEula}
+              onCancel={() => setTab("profiles")}
+            />
           )}
           {tab === "users" && user.role === "admin" && (
-            <><UsersPage users={users} user={user} run={run} refresh={refresh} setUser={setUser} username={username} setUsername={setUsername} password={password} setPassword={setPassword} role={role} setRole={setRole} /><ModCleanup /></>
+            <>
+              <UsersPage
+                users={users}
+                user={user}
+                run={run}
+                refresh={refresh}
+                setUser={setUser}
+                username={username}
+                setUsername={setUsername}
+                password={password}
+                setPassword={setPassword}
+                role={role}
+                setRole={setRole}
+              />
+              <ModCleanup />
+            </>
           )}
           {tab === "audit" && user.role === "admin" && (
             <AuditPage audit={audit} />
